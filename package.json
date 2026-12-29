@@ -20,7 +20,7 @@
     "viewer"
   ],
   "type": "module",
-  "description": "SU 建模工作台 for DSH: edit models in the full bundled Hew Web editor embedded in the right sidebar, preview .skp and .hew files, manage the embedded Hew 1.5.2 desktop build with a floating Simplified Chinese overlay and official updates, and follow the hew-component-delivery modeling skill.",
+  "description": "SU 建模工作台 for DSH: edit models in the bundled Hew Web editor, preview .skp/.hew in the sidebar, and manage the bundled Hew desktop build. / 在 DSH 中使用内置 Hew 建模、侧栏预览 .skp/.hew，并管理 Hew 桌面版、中文界面与官方更新。",
   "engines": {
     "node": ">=20"
   },

@@ -1,20 +1,27 @@
-# dsh-su-studio · SU 建模工作台
+# dsh-su-studio · SU 建模工作台 / SU Modeling Workbench
 
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg)](LICENSE)
 [![CI](https://github.com/timoduizhang250/dsh-su-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/timoduizhang250/dsh-su-studio/actions/workflows/ci.yml)
 
-借用开源建模器 **Hew**，让 AI 在 DSH 里建模，并交付可继续人工修改的 `.skp` 文件。
+借用开源建模器 **Hew**，让 AI 在 DSH 里建模，并交付可继续人工修改的 `.skp` 文件。<br>
+**Build with AI inside DSH using the open-source Hew modeler, and deliver `.skp` files that stay editable by hand.**
 
 `dsh-su-studio`（SU 建模工作台）把开源项目 Hew 的建模能力接入 DSH：AI 用 Hew 创建和修改实体模型，产出 `.skp` 和 `.hew`；你可以在 DSH 右侧栏直接查看三维模型、结构树和结构体检，验收后再到 SketchUp 或 Hew 里继续人工修改。它本质上是一个围绕 SketchUp 建模工作流的 DSH 插件，因此从 0.5.0 起由 `dsh-skp-viewer` 更名为 `dsh-su-studio`。
 
+**English overview:** `dsh-su-studio` brings the open-source Hew solid modeler into DSH. AI creates and edits watertight models with Hew and delivers `.skp` plus `.hew`; you can review 3D models and structural reports in the DSH sidebar, then continue editing in SketchUp or Hew. It is a DSH plugin for the SketchUp modeling workflow, renamed from `dsh-skp-viewer` in 0.5.0.
+
 插件不修改 Hew 本体，只负责把官方 Hew 随包带好，补齐查看、中文界面和更新体验；同时通过 [hew-component-delivery](skills/hew-component-delivery/SKILL.md) 建模交付规范约束 AI 的建模习惯——组件化组织、清晰命名、共享实例、显式材质/UV 和交付前结构检查——让 AI 生成的模型结构更规整，后续人工接手和修改更容易。
 
-- 当前版本：`0.8.0`
-- `.skp` 查看器：`openskp@1.11.0`（MIT，解析 `.skp` 并构建场景/GLB）+ `three@0.180.0`（WebGL 渲染）；`.hew` 查看器：随包分发的官方 Hew Viewer 1.5.2
-- **Hew 由本插件随包分发**：`vendor/hew/win-x64/` 是官方 Hew 1.5.2 Windows x64 的**未修改原版**运行文件（`hew.exe`、`hew-cli.exe` 与官方许可证）。插件不调用系统安装的 Hew，也不修改或重新打包 Hew；中文只通过运行时悬浮层覆盖界面文字。
-- 许可证：**AGPL-3.0-only**，详见 [LICENSE](LICENSE) 与 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+The plugin leaves Hew itself untouched, bundles the official Hew runtime, and adds file previews, a Chinese interface, and update management. It also publishes the [hew-component-delivery](skills/hew-component-delivery/SKILL.md) skill so AI-built models use clear names, shared components, real materials and UVs, and pre-delivery structural checks—making them easier to hand over and modify.
 
-> 本包目前只内置 **Windows x64** 版 Hew。查看器本身可在 DSH Web 支持的平台使用；Hew 面板在非 Windows x64 上会明确提示不支持，不会回退去启动系统安装的 Hew。
+- 当前版本 / Current version：`0.8.0`
+- `.skp` 查看器 / viewer：`openskp@1.11.0`（MIT，解析并构建场景/GLB）+ `three@0.180.0`（WebGL 渲染）；`.hew` 查看器 / viewer：随包分发的官方 Hew Viewer 1.5.2
+- **Hew 由本插件随包分发 / Bundled Hew**：`vendor/hew/win-x64/` 是官方 Hew 1.5.2 Windows x64 的**未修改原版**运行文件（`hew.exe`、`hew-cli.exe` 与官方许可证）。插件不调用系统安装的 Hew，也不修改或重新打包 Hew；中文只通过运行时悬浮层覆盖界面文字。<br>
+  `vendor/hew/win-x64/` contains the **unmodified official** Hew 1.5.2 Windows x64 runtime. The plugin neither calls a system-installed Hew nor modifies or repackages Hew; Chinese labels are applied at runtime by an overlay.
+- 许可证 / License：**AGPL-3.0-only**，详见 [LICENSE](LICENSE) 与 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
+> 本包目前只内置 **Windows x64** 版 Hew。查看器本身可在 DSH Web 支持的平台使用；Hew 面板在非 Windows x64 上会明确提示不支持，不会回退去启动系统安装的 Hew。<br>
+> The bundled Hew runtime currently supports **Windows x64 only**. The read-only viewers work wherever DSH Web runs; on other platforms the Hew panel reports that it is unsupported and will never fall back to a system-installed Hew.
 
 ## 和传统 AI 接 SketchUp 比，实测差在哪？
 
