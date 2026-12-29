@@ -67,6 +67,7 @@
     "CHANGELOG.md",
     "skills",
     "scripts/hew-background-launcher",
+    "scripts/patch-openskp.mjs",
     "docs/BENCHMARK.md",
     "docs/MAINTAINING.md"
   ],
@@ -79,6 +80,7 @@
     }
   },
   "scripts": {
+    "postinstall": "node scripts/patch-openskp.mjs",
     "build": "node build.mjs",
     "test": "node --test test/analyze.test.mjs test/preview-scene.test.mjs test/bundle.test.mjs test/skp-worker.test.mjs test/hew-host.test.mjs test/hew-web-server.test.mjs test/skp-preview-export.test.mjs test/skp-preview-service.test.mjs",
     "harness:build": "esbuild test/harness.tsx --bundle --format=iife --platform=browser --target=es2022 --jsx=transform --jsx-factory=React.createElement --jsx-fragment=React.Fragment --define:process.env.NODE_ENV='\"production\"' --outfile=test/.build/harness.js --log-level=warning",

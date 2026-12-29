@@ -61,9 +61,10 @@ npm run test:visual                # 终端 B
 |---|---|---|
 | `DSH_SU_STUDIO_HEAP_MB` | `12288` | 后台 Node 子进程的 `--max-old-space-size`，单位 MiB |
 | `DSH_SU_STUDIO_NODE` | PATH / 标准安装路径自动探测 | 指定生成轻量预览的 Node 可执行文件 |
-| `DSH_SU_STUDIO_SKP_QUALITY` | `precision` | 预览质量。默认保留全部三角面与嵌入贴图原始字节；仅显式设为 `fast` 才启用 Meshopt 化简与 384 px 贴图压缩 |
+| `DSH_SU_STUDIO_SKP_QUALITY` | `precision` | 预览质量。默认保留全部三角面，以 `int16`/`int8` 量化几何并用 WebP（至多 2048 px、质量 82）压缩贴图；显式设为 `fast` 才额外启用 Meshopt 化简与 384 px 贴图压缩 |
+| `DSH_SU_STUDIO_SKP_TEXTURE_MAX` | `precision` 为 2048，`fast` 为 384 | 覆盖贴图长边上限（1–8192 px）；值写入缓存键，不同上限的缓存不会混用 |
 
-只读预览缓存默认在 `%USERPROFILE%\.dsh\cache\dsh-su-studio\skp-preview-v3\`；缓存键包含真实路径、大小、修改时间、`quality`、贴图上限、堆上限和管线版本。`precision` 与 `fast` 的缓存不会混用。需要强制重建时可清空该目录；修改 `lib/skp-preview-export.mjs` 的导出预算、矩阵扩展或格式时应同步提升 `lib/skp-preview-service.mjs` 的 `PIPELINE_VERSION` 与 `CACHE_DIRNAME`。精度优先的 `DSH_mesh_gpu_instancing` 使用完整 `float32` 4×4 世界矩阵（列主序 `translation + column-major world matrix`），不要在客户端或导出端改为 TRS 分解。
+只读预览缓存默认在 `%USERPROFILE%\.dsh\cache\dsh-su-studio\skp-preview-v4\`；缓存键包含真实路径、大小、修改时间、`quality`、贴图上限、堆上限和管线版本。`precision` 与 `fast`、不同贴图上限的缓存不会混用。需要强制重建时可清空该目录；修改 `lib/skp-preview-export.mjs` 的导出预算、矩阵扩展或格式时应同步提升 `lib/skp-preview-service.mjs` 的 `PIPELINE_VERSION`、`MANIFEST_VERSION` 与 `CACHE_DIRNAME`。精度优先的 `DSH_mesh_gpu_instancing` 使用完整 `float32` 4×4 世界矩阵（列主序 `translation + column-major world matrix`），不要在客户端或导出端改为 TRS 分解；量化后的位置与法线是归一化顶点属性，修正矩阵须使用原始范围的 `positionRange` 而不是单个量化步长。主机导出依赖 `scripts/patch-openskp.mjs`（`postinstall` 自动执行），为固定版本的 OpenSKP 增加紧凑实例收集、可延迟的场景贴图烘焙，以及着色/解码函数和带 `previewTint` 的纹理解析导出；若上游源码标记变化，安装会失败而不是跳过补丁。worker 传 `deferTextureBake`，让带颜色化的 PNG 贴图在最终 WebP 编码前才直接着色；其他贴图仍走 OpenSKP 原有解析分支，修改补丁时必须保证输出字节不变。
 
 输出目录已被 `.gitignore` 排除，请不要把本机截图提交到仓库。测试样本在 `test/fixtures/`，
 体积很小，可直接用于复现。
@@ -91,7 +92,7 @@ node scripts/e2e-update.mjs D:\downloads\Hew_1.5.1_x64-setup.exe
 
 ## 真实 DSH 验证建议
 
-- 在 DSH 中打开一个 `.skp`，确认右侧栏默认只显示 3D 预览和顶栏摘要，详情面板收起；顶栏默认显示 `精度优先` 与 `只读预览`，摘要卡显示 `只读代理` 大小、实例组、全部三角面数。展开面板可看到无降面/贴图不重编码的说明。首次打开等待后台生成或显示进度，再次打开走缓存。需要验证旧回退路径时，可临时使宿主预览准备接口不可用并用不超过 128 MiB 的文件，确认结构树、完整体检与材质仍可用。若要验证可选有损代理，重启/重载前在宿主环境显式设置 `DSH_SU_STUDIO_SKP_QUALITY=fast`，并确认顶栏显示 `轻量预览`。
+- 在 DSH 中打开一个 `.skp`，确认右侧栏默认只显示 3D 预览和顶栏摘要，详情面板收起；顶栏默认显示 `精度优先` 与 `只读预览`，摘要卡显示 `只读代理` 大小、实例组、全部三角面数。展开面板可看到几何量化/贴图压缩说明，以及保留全部三角面但并非逐字节无损的说明。首次打开等待后台生成或显示进度，再次打开走 `skp-preview-v4` 缓存。需要验证旧回退路径时，可临时使宿主预览准备接口不可用并用不超过 128 MiB 的文件，确认结构树、完整体检与材质仍可用。若要验证可选的更激进有损代理，重启/重载前在宿主环境显式设置 `DSH_SU_STUDIO_SKP_QUALITY=fast`，并确认顶栏显示 `轻量预览`。
 - 用 `test/host-preview-probe.mjs`（或真实 DSH Desktop）在硬件 WebGL 上确认大模型显示、默认收起与拖动停帧；大样本不随仓库分发，设置 `SKP_PROBE_FILE` 指向本机 `.skp` 即可。探针的 `readyMs` 是页面导航到场景就绪的时间，`info.heap` 是渲染进程 JS 堆；还要核对探查日志中的 `progress` 生成耗时、`viewerClass`、`inspectorPresent`、`interaction.lastFrames` 与 `info.resources`。探针输出仅作本机验收，不要提交截图或缓存。
 - 点击「Hew 中文」，启动内置 Hew，确认进程路径位于插件自己的 `vendor/hew/win-x64/`，而不是系统安装目录。
 - 切换叠加层开关，确认关闭后恢复英文、开启后恢复中文。

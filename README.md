@@ -64,13 +64,13 @@ The plugin leaves Hew itself untouched, bundles the official Hew runtime, and ad
 ### `.skp` / `.hew` 只读查看器
 
 - **3D 预览**：真实透视相机，保留材质基础色与贴图；左键拖动旋转、右键拖动平移、滚轮朝指针所指的模型表面缩放（空处仍绕视图中心缩放）。朝指针缩放只改变远近，保持当前视角方向不转动，命中点稳定留在指针下，到达距离上下限时停止；「重置视角」重新适配模型。打开 `.skp` 默认收起下方详情面板，只显示 3D 视口与顶栏摘要；点「展开面板」可查看精度优先预览说明。
-- **精度优先预览（默认）**：顶栏显示文件名、`精度优先` 与 `只读预览` 标记、材质/贴图数和生成耗时；摘要卡列出源文件大小与节点数、无损代理 GLB 大小与网格数、实例组数、全部三角面数与原始场景面数。后台导出保留全部三角面和全部嵌入贴图的原始字节，不降面、不缩放、不重编码；共享网格只为每个材质/网格资源保存一份顶点，每个放置实例保留完整 `float32` 4×4 世界矩阵，不分解成会丢失非均匀缩放或剪切形变的 TRS。展开面板可看到生成耗时、仅读说明和默认收起说明。
+- **精度优先预览（默认）**：顶栏显示文件名、`精度优先` 与 `只读预览` 标记、材质/贴图数和生成耗时；摘要卡列出源文件大小与节点数、紧凑只读代理 GLB 大小与网格数、实例组数、全部三角面数与原始场景面数。后台导出保留全部三角面且不降面：顶点位置用每个网格资源统一的 `int16`、法线用 `int8` 量化，再以完整实例矩阵修正回原世界坐标；共享网格只为每个材质/网格资源保存一份顶点，每个放置实例保留完整 `float32` 4×4 世界矩阵，不分解成会丢失非均匀缩放或剪切形变的 TRS。嵌入贴图在不增大体积时转为 WebP（默认长边至多 2048 px、质量 82），因此代理不再逐字节无损，但与原始三角面数和纹理覆盖一致。展开面板可看到生成耗时、仅读说明和默认收起说明。
 - **可选轻量代理**：设置 `DSH_SU_STUDIO_SKP_QUALITY=fast` 可显式改用有损预览。它按引用次数给重复实例分配三角面预算（≥1000、≥100、≥10、≥2 次分别至多 12、128、768、2048 面/材质网格），用 MeshOptimizer 化简并把嵌入贴图长边压到至多 384 px；只使用一次的几何不主动降面。快速预览同样走独立 Node 子进程与 GPU 实例化，但顶栏会显示 `轻量预览`，不应把它当作原始精度。
 - **兼容回退的完整体检**：只有在后台预览服务不可用、且文件可由旧路径读取（不超过 128 MiB）时，才回退到浏览器内 Worker 快速预览。回退模式仍可显示结构树、完整统计、材质清单，并在点击 **「运行完整结构体检」** 后解析原始模型给出 8 项启发式检查；默认的宿主精度优先预览与快速预览都不提供完整结构体检和原始结构树。
 - **`.hew` 原生预览**：`.hew` 文件按官方 Hew Viewer 1.5.2（WebAssembly + WebGL）只读渲染，支持旋转、平移、缩放与 X-ray；查看器脚本与 WASM 由插件本机提供，文件不上传。模型只读，不会回写。
 - **读取方式（0.8 宿主预览）**：渲染进程只从 DSH 取 1 字节窗口来解析文件绝对路径与总大小，不再把整份 `.skp` 搬进浏览器。随后调用插件 host 的 `/skp-preview/prepare` 读取同一路径，由 host 在独立 Node 子进程里用 OpenSKP 解析，再流式导出只读代理 GLB；进度显示「生成中 / 载入中」与阶段百分比，取消预览会中止等待。首次打开会生成缓存，缓存命中时直接取代理 GLB；生成结果只写入插件缓存目录，不写源文件。
-- **缓存与重复打开**：预览缓存在 `%USERPROFILE%\.dsh\cache\dsh-su-studio\skp-preview-v3\`，按 `precision` / `fast`、贴图上限、堆上限和管线版本分开。源路径、大小、修改时间或管线版本变化会重新生成，旧预览不会混用。实测与结论见下方「已知限制」。
-- **交互时的 SketchUp 风格线框反馈**：对放置三角面不少于 200 万的大模型，开始旋转、平移或滚轮缩放后，画布先显示密集线框代理，停止操作约 0.8 秒后自动恢复完整材质与贴图。代理把最多 400 万三角面的显示预算用于更多**完整实例**，每个显示的实例都保留原本连通的三角网格，不抽取或改写几何；如果每个候选网格各保留一份仍放不下，则不生成线框代理，交互时继续显示完整模型。线框仅是临时显示层，不改变无损代理 GLB、统计或源文件。
+- **缓存与重复打开**：预览缓存在 `%USERPROFILE%\.dsh\cache\dsh-su-studio\skp-preview-v4\`，按 `precision` / `fast`、贴图上限、堆上限和管线版本分开；`DSH_SU_STUDIO_SKP_TEXTURE_MAX` 可覆盖贴图长边上限（1–8192 px）。源路径、大小、修改时间或管线版本变化会重新生成，旧 v3 预览不会混用。实测与结论见下方「已知限制」。
+- **交互时的 SketchUp 风格线框反馈**：对放置三角面不少于 200 万的大模型，开始旋转、平移或滚轮缩放后，画布先显示密集线框代理，停止操作约 0.8 秒后自动恢复完整材质与贴图。代理把最多 400 万三角面的显示预算用于更多**完整实例**，每个显示的实例都保留原本连通的三角网格，不抽取或改写几何；如果每个候选网格各保留一份仍放不下，则不生成线框代理，交互时继续显示完整模型。线框仅是临时显示层，不改变紧凑只读代理 GLB、统计或源文件。
 - **按需渲染与流畅交互**：3D 画布只在模型、相机、尺寸或控制阻尼实际变化时请求下一帧，停止拖动并等阻尼结束后不再持续占用渲染循环；大尺度模型用相对位移与旋转阈值结束亚像素阻尼。渲染场景使用 GPU 实例化，每个网格资源只上传一份几何，所有放置实例共用材质与贴图。
 - **兼容回退**：宿主预览不可用或拿不到绝对路径时，若文件不超过 128 MiB，会退回由 `workspaceFiles.readBytes` 分页读原始字节到浏览器内 Worker 的旧路径（仍保留结构树与完整体检）；若文件更大，会明确提示后台预览服务不可用或生成失败，不会尝试整文件塞入渲染进程。
 - **异常位移保护（仅预览）**：个别 SKP 的顶层分支带着明显过大的平移量（约 100 倍），直接框选全部几何会把整个模型缩成几个像素。查看器只在这个错位分支缩回 1% 后能重新贴近其余模型时自动校正它的预览位置，并在画布上明确提示；不满足条件的孤立分支只从取景框排除、不移动。所有操作只改内存中的渲染图，不改源文件；回退模式的完整结构体检仍以源模型为准。
@@ -184,12 +184,13 @@ npm pack --dry-run
 
 - `.skp` 解析能力取决于 OpenSKP（读取 SketchUp 2021+ 新格式与 classic 3–2020；当前测试样本为 SU 2022 原生、Hew 导出与 Hew 贴图小样）。损坏/加密/过旧特殊文件可能失败，界面会显示错误详情与重试。
 - 只读查看与结构预检；不渲染场景页面切换、剖切、动态组件行为、尺寸标注、文字、线稿边线等 SU 专有表现；以 OpenSKP 导出的三角网格 + 材质贴图近似显示。
-- 大文件与耗时：默认精度优先预览把 OpenSKP 解析、场景/GLB 构建、无损矩阵实例化、贴图装箱与落盘放在独立 Node 子进程，不占用 DSH 渲染线程。2026-12-28 在本机（Windows x64、NVIDIA RTX 5070 硬件 ANGLE Direct3D11、host harness 610×1080 画布）实测 `2026.1223上饶龟峰.skp`（468,606,891 字节，约 446.9 MiB）：生产 Worker 首次生成并落盘 **115.7 秒**，产物 **565,329,684 字节（约 539.1 MiB）**；缓存命中后从页面导航到场景就绪为 **7.93 / 8.06 / 7.53 秒**，最近一次代理 GLB 传输 748 ms，浏览器 JS 堆约 1,660 MB。打开时详情面板确实收起；拖动旋转可用，停手后无空转帧；朝指针缩放保持视角方向不转动，命中点留在指针下，连续放大 12 格再缩小 4 格后相机朝向累计变化约 0.008°（浮点误差），锚点 NDC 漂移小于 0.00002，控制台/页面错误为 0。首次生成时间、内存与模型结构有关，不是每次打开都要约两分钟；其他机器/浏览器的耗时未实测。回退模式的完整结构体检仅在旧路径提供，树最多存 3000 节点、深度 24，超出会标记截断。
-- **交互线框基准（2026-12-29，同一龟峰模型、RTX 5070 硬件 WebGL、610×945 画布）**：缓存命中到场景就绪 **7.53 秒**；590,914 个源放置实例中保留 7,018 个完整实例作为线框代理，共 3,638,406 三角面，仍低于 400 万面预算。0.8 秒配置下，滚轮缩放松手后 **0.66 秒**、拖拽旋转松手后 **0.97 秒**恢复完整模型；操作期间 `requestAnimationFrame` 间隔中位数 **16.7 ms**、95 分位 **17.3 ms**（约 60 fps），控制台和页面错误均为 0。这里是单机实测，不代表所有显卡或所有模型都能保持 60 fps。
+- 大文件与耗时：默认精度优先预览把 OpenSKP 解析、紧凑几何/贴图编码、实例矩阵写入与落盘放在独立 Node 子进程，不占用 DSH 渲染线程。**v3 历史基线**（2026-12-28，本机 Windows x64、NVIDIA RTX 5070 硬件 ANGLE Direct3D11、host harness 610×1080 画布，`2026.1223上饶龟峰.skp`，468,606,891 字节，约 446.9 MiB）：首次生成并落盘 **115.7 秒**，产物 **565,329,684 字节（约 539.1 MiB）**；缓存命中到场景就绪 7.93 / 8.06 / 7.53 秒，代理 GLB 传输 748 ms，浏览器 JS 堆约 1,660 MB；打开时详情面板收起、拖动旋转与朝指针缩放均可用，停手后无空转帧，控制台/页面错误为 0。以下为当前 **v4 紧凑预览**实测。
+- **紧凑只读预览基准（2026-12-29，同一龟峰源文件、同一硬件与 610×1080 host harness）**：生产 Worker 冷缓存首次解析并生成 **82.4 秒**（子进程 elapsed 82,367 ms，含写盘；比原始精度完整导出的 v3 快约 28.8%），产物 **205,823,180 字节（196.29 MiB）**，比 v3 小 **63.6%**。178,769,641 个显示三角面全部保留，1,546 个实例组/网格、506 个材质、215 张贴图不变；几何从 236,829,388 字节降到 136,200,133 字节（**−42.5%**），贴图由 302,615,173 字节编码为 43,081,214 字节（**−85.8%**；188 张转为 WebP，27 张保留原编码）。带颜色化的 PNG 贴图直接在像素着色后一次编码为最终 WebP，跳过中间 PNG/Pure-JS 压缩，冷生成由 92.0 秒进一步降到 82.4 秒，输出的 GLB 与优化前 v4 缓存逐字节一致（SHA-256 `62c9247b4f9e6ca01ba36d81da37a67f38e1a460bb6663f193edd90904d731e6`）。缓存命中后，新版打包产物在真实 Chromium 中从页面导航到场景就绪 **4.20 秒**，代理传输 317 ms，浏览器 JS 堆已用 630 MB / 已分配 683 MB，控制台和页面错误均为 0；画面与 v3 基准截图一致，详情面板默认收起。首次生成时间、内存和体积与模型结构/贴图内容有关，其他机器未实测。
+- **交互线框基准（v3 历史数据，2026-12-29，同一龟峰模型、RTX 5070 硬件 WebGL、610×945 画布）**：缓存命中到场景就绪 7.53 秒；590,914 个源放置实例中保留 7,018 个完整实例作为线框代理，共 3,638,406 三角面，仍低于 400 万面预算。0.8 秒配置下，滚轮缩放松手后 0.66 秒、拖拽旋转松手后 0.97 秒恢复完整模型；操作期间 `requestAnimationFrame` 间隔中位数 16.7 ms、95 分位 17.3 ms（约 60 fps），控制台和页面错误均为 0。该轮交互与帧间隔未在紧凑预览上重测，不代表所有显卡或所有模型。
 - 预览内容以 OpenSKP 的实例化输出为准：它只保留三角网格、材质与贴图，不执行动态组件或场景页切换。2026-12-28 实测一个由 SketchUp 2026 保存的 34.9 MiB 模型，OpenSKP 1.11.0 只解析出三个顶层分支，模型几何中的第三栋木屋未出现在定义表里，另一个茅草屋顶分支的平移相对底座偏离约 10.6 米；这类缺件或非 100 倍量级的错位属于解析结果本身，查看器不会凭空补几何或猜测对齐，需在 SketchUp 中重新导出/修正源文件，或等待上游 OpenSKP 修复。
-- 文件读取与内存上限：0.8 的宿主预览没有固定的 128 MiB 源文件上限。源 `.skp` 由插件 host 的 Node 子进程按真实路径读取，默认 `--max-old-space-size=12288`（可用 `DSH_SU_STUDIO_HEAP_MB` 调整），同时只运行一个生成任务；浏览器只接收只读代理 GLB。首次生成和载入大代理仍可能需要较多内存与时间：上述 446.9 MiB 模型的代理为 539.1 MiB，浏览器 JS 堆约 1.66 GB，建议 16 GB 以上内存和硬件 WebGL；软件渲染或内存紧张时会明显更慢甚至失败。磁盘空间不足、子进程内存不足或解析失败时会给出错误并保持源文件只读，不会部分覆盖源文件。只有回退到浏览器内解析的旧路径仍限制为 128 MiB；该模式下超过上限会明确报错，可继续用桌面版 SketchUp 或 Hew 打开源文件。
-- 精度优先不是逐像素渲染器：它保留 OpenSKP 给出的全部三角面、材质、嵌入贴图字节和每个放置实例的完整世界矩阵，但 OpenSKP 仍是以三角网格近似表达 SketchUp；不显示页面切换、剖切、动态组件或线稿。若源文件由 OpenSKP 解析时已经缺件/错位，保留几何不会修复上游结果。显示三角面按实际放置累加，可与源场景面数不同；摘要中的“只读代理”是供浏览器显示的无损缓存，不是可编辑模型。
-- 轻量预览是**显式选择**的有损显示代理：设置 `DSH_SU_STUDIO_SKP_QUALITY=fast` 后，重复实例按引用次数降面、贴图长边最多 384 px，可能减少细小几何细节、贴图清晰度或文字标注；只使用一次的几何不主动降面，顶栏显示 `轻量预览`。默认 `precision` 不化简网格、不缩放或重编码贴图。
+- 文件读取与内存上限：0.8 的宿主预览没有固定的 128 MiB 源文件上限。源 `.skp` 由插件 host 的 Node 子进程按真实路径读取，默认 `--max-old-space-size=12288`（可用 `DSH_SU_STUDIO_HEAP_MB` 调整），同时只运行一个生成任务；浏览器只接收只读代理 GLB。首次生成和载入大代理仍可能需要较多内存与时间：上述 446.9 MiB 模型的紧凑代理为 196.29 MiB，浏览器探针的 JS 堆已用 630 MB / 已分配 683 MB，仍建议 16 GB 以上内存和硬件 WebGL；软件渲染或内存紧张时会明显更慢甚至失败。磁盘空间不足、子进程内存不足或解析失败时会给出错误并保持源文件只读，不会部分覆盖源文件。只有回退到浏览器内解析的旧路径仍限制为 128 MiB；该模式下超过上限会明确报错，可继续用桌面版 SketchUp 或 Hew 打开源文件。
+- 精度优先不是逐像素渲染器，也不是逐字节无损缓存：它保留 OpenSKP 给出的全部三角面和每个放置实例的完整世界矩阵；顶点位置以每网格资源统一的 `int16`、法线以 `int8` 量化，贴图按长边上限转为 WebP 或保留原编码（有损编码会带来微小精度变化），因此摘要显示保留全部三角面与完整贴图，而不是声称与源文件字节一致。OpenSKP 仍是以三角网格近似表达 SketchUp，不显示页面切换、剖切、动态组件或线稿；若源文件解析时已经缺件/错位，保留几何不会修复上游结果。显示三角面按实际放置累加，可与源场景面数不同；摘要中的“只读代理”是供浏览器显示的紧凑缓存，不是可编辑模型。
+- 轻量预览是**显式选择**的更激进有损代理：设置 `DSH_SU_STUDIO_SKP_QUALITY=fast` 后，重复实例按引用次数降面，几何/贴图精度限制也会收紧；默认贴图长边最多 384 px，可用 `DSH_SU_STUDIO_SKP_TEXTURE_MAX` 与应用内贴合上限调整，可能减少细小几何细节、贴图清晰度或文字标注；只使用一次的几何不主动降面，顶栏显示 `轻量预览`。默认 `precision` 不化简网格，保留全部三角面，但使用上述量化和 WebP 来减小体积。
 - 结构检查是启发式，不覆盖规范全部验收项；对导入的历史 SU 模型可能出现大量 Group/自动命名提醒，这是有意暴露事实，不是查看器错误。
 - better-sidebar 适配已实现并通过构建产物契约测试与模拟容器视觉验证；若版本没有 `registerFileViewer` 或 `remote.workspaceFiles.readBytes` 行为不同，原生右侧栏预览仍可用。
 - Hew 集成的实机验证范围是 **Windows x64 + WebView2 + 内置官方 Hew 1.5.2**；macOS/Linux 未打包 Hew、未实机验证。若 Hew 升级后其 WebView 内部 DOM/菜单结构大改，悬浮层词条可能需要重新适配（见 [docs/MAINTAINING.md](docs/MAINTAINING.md)）。
@@ -216,14 +217,14 @@ better-sidebar 文件标签页（仅 .skp）─┐
   → SkpFileViewerBody ───────────────┴─► 宿主只读预览；小文件可在服务不可用时回退 SkpBytesDocument
 
 SkpPreviewService（lib/skp-preview-service.mjs，host 进程内调度）：
-   ├─ 缓存 %USERPROFILE%\.dsh\cache\dsh-su-studio\skp-preview-v3\
-   │    key = sha256(管线版本 + realpath + 大小 + 修改时间 + quality + 贴图上限 + 堆上限)
+   ├─ 缓存 %USERPROFILE%\.dsh\cache\dsh-su-studio\skp-preview-v4\
+   │    key = sha256(管线版本 + realpath + 大小 + 修改时间 + quality + 贴图上限/质量 + 堆上限)
    │    单任务队列；缓存文件需与 manifest 的字节数一致；源变化重新生成
    ├─ spawn node --max-old-space-size=<DSH_SU_STUDIO_HEAP_MB|12288> skp-preview-worker.mjs
-   │    OpenSKP buildInstancedScene + toInstancedGLB（无损实例化）
-   │    → exportPreviewGlb：
-   │         precision（默认）：全部三角面 + 原始贴图字节；按网格/材质资源合批，
-   │         用 DSH_mesh_gpu_instancing 携带完整 float32 4×4 世界矩阵（不拆 TRS）
+   │    OpenSKP buildInstancedScene（不先生成完整中间 GLB）
+   │    → exportScenePreview：
+   │         precision（默认）：全部三角面；int16 位置 + int8 法线量化、WebP 贴图上限 2048 px/质量 82；
+   │         按网格/材质资源合批，用 DSH_mesh_gpu_instancing 携带完整 float32 4×4 世界矩阵（不拆 TRS）
    │         fast（显式选择）：Meshopt 化简 + sharp 限长 384 px + 实例化代理 GLB
    │    → 临时文件校验后原子落盘 .glb + .json 缓存
    └─ status/prepare/file：同源路由只接受插件客户端头；file 只发缓存键对应的 GLB
@@ -238,7 +239,7 @@ SkpBytesDocument（旧浏览器内路径，作为兼容回退）：
    ├─ 结果：SkpModelView（结构树 / 统计卡 / 体检 / 材质）
    └─ Viewer3D: three GLTFLoader.parse(glb) → WebGLRenderer canvas
        轨道控制按需渲染：静止/阻尼结束后不请求下一帧，移动后再 invalidate；
-       HostSkpPreviewView 同时识别 DSH_mesh_gpu_instancing，把行主序矩阵原样交给 Three
+        HostSkpPreviewView 按 GLTFLoader 约定把列主序矩阵交给 Three，并用完整矩阵还原量化几何的世界坐标
 
 Hew 管理面板（HewPanel，src/client.tsx）
    ├─ fetch /dsh-su-studio/hew/status（同源 + x-dsh-su-studio:1）
@@ -275,10 +276,10 @@ node test/serve-harness.mjs    # 终端 A，默认 http://127.0.0.1:48231
 npm run test:visual            # 终端 B，需要本机 Chrome/Chromium/Edge
 ```
 
-- 自动测试覆盖：自动命名识别、Hew benchmark、SketchUp 原生 benchmark、合成合规模型、SKP Worker 的快速预览/GLB transfer/完整报告消息协议、快速代理的实例预算化简/贴图限长/实例保留、精度优先导出保留全部面与贴图原始字节且 `transformResidual ≤ 1e-5`、完整矩阵扩展往返、宿主预览服务按 quality 隔离的缓存命中/源变更失效/排队/错误与进度、构建产物原生预览注册契约、better-sidebar 外层上下文加载适配、Hew 网页版侧栏注册与 `/web-info` 路径/端口回退、嵌入页 SHIM 注入与不缓存静态响应、Minisign 验签/篡改拒绝、内置 Hew 状态与词库匹配、缺失 vendor 时不回退系统 Hew、场景取景/实例合批/相机裁剪面与朝向不变的锚定缩放、交互线框的完整实例抽稀与颜色/矩阵隔离等。仓库随附 `test/fixtures/` 中的小体积公开样本。当前 `npm test` 为 39 项：38 pass、1 skip（可选的官方安装包验签）、0 fail。
+- 自动测试覆盖：自动命名识别、Hew benchmark、SketchUp 原生 benchmark、合成合规模型、SKP Worker 的快速预览/GLB transfer/完整报告消息协议、快速代理的实例预算化简/贴图限长/实例保留、紧凑精度预览保留全部面且量化后世界矩阵残差 ≤ 预算、几何/贴图更小且 WebP 可解码、颜色化 PNG 直接着色到 WebP 且材质因子归一化、原始精度导出与完整矩阵扩展往返、宿主预览服务按 quality 隔离的缓存命中/源变更失效/排队/错误与进度、构建产物原生预览注册契约、better-sidebar 外层上下文加载适配、Hew 网页版侧栏注册与 `/web-info` 路径/端口回退、嵌入页 SHIM 注入与不缓存静态响应、Minisign 验签/篡改拒绝、内置 Hew 状态与词库匹配、缺失 vendor 时不回退系统 Hew、场景取景/实例合批/相机裁剪面与朝向不变的锚定缩放、交互线框的完整实例抽稀与颜色/矩阵隔离等。仓库随附 `test/fixtures/` 中的小体积公开样本。当前 `npm test` 为 42 项：41 pass、1 skip（可选的官方安装包验签）、0 fail。
 - 视觉 harness 用 `playwright-core` + headless Chrome/Chromium/Edge（SwiftShader 软件 WebGL）对真实构建产物跑 21 个场景并截图，结果默认写入 `test/.output/visual/`（已 gitignore）。
 - 词库更新：`node scripts/build-hew-overlay.mjs`；调试端口探测：`node scripts/cdp-probe.mjs`；真实更新链路：`node scripts/e2e-update.mjs [官方 Hew 1.5.1 安装包]`（安装包不随仓库分发）。
-- 可配置环境变量：`DSH_SU_STUDIO_NODE`（宿主预览子进程 Node 可执行文件）、`DSH_SU_STUDIO_HEAP_MB`（默认 12288）、`DSH_SU_STUDIO_SKP_QUALITY`（默认 `precision`；仅显式写 `fast` 时启用有损轻量代理）、`CHROME_PATH`、`SKP_HARNESS_URL`、`SKP_HARNESS_PORT`、`SKP_VISUAL_OUT_DIR`、`SKP_VIEWER_BENCH_DIR`、`HEW_152_INSTALLER`、`HEW_OLD_INSTALLER`、`HEW_E2E_OUTPUT`。宿主预览缓存目录默认 `%USERPROFILE%\.dsh\cache\dsh-su-studio\skp-preview-v3\`。详见 [docs/MAINTAINING.md](docs/MAINTAINING.md)。
+- 可配置环境变量：`DSH_SU_STUDIO_NODE`（宿主预览子进程 Node 可执行文件）、`DSH_SU_STUDIO_HEAP_MB`（默认 12288）、`DSH_SU_STUDIO_SKP_QUALITY`（默认 `precision`；仅显式写 `fast` 时启用更激进的轻量代理）、`DSH_SU_STUDIO_SKP_TEXTURE_MAX`（默认 `precision` 2048 px / `fast` 384 px，范围 1–8192）、`CHROME_PATH`、`SKP_HARNESS_URL`、`SKP_HARNESS_PORT`、`SKP_VISUAL_OUT_DIR`、`SKP_VIEWER_BENCH_DIR`、`HEW_152_INSTALLER`、`HEW_OLD_INSTALLER`、`HEW_E2E_OUTPUT`。宿主预览缓存目录默认 `%USERPROFILE%\.dsh\cache\dsh-su-studio\skp-preview-v4\`。详见 [docs/MAINTAINING.md](docs/MAINTAINING.md)。
 
 ## 目录
 
@@ -296,9 +297,9 @@ dsh-su-studio/（本地源码目录名可为任意名称；插件包名与 host 
   src/hew-overlay-runtime.js   浮层运行时源（构建进 lib/hew-overlay.js）
   lib/client.js                构建产物（DSH 加载用）
   lib/skp-worker.js            构建产物（独立 Worker 脚本，随包分发）
-  lib/skp-preview-service.mjs  宿主只读预览：quality 选择、队列、v3 缓存、子进程、状态接口
-  lib/skp-preview-worker.mjs   子进程入口：OpenSKP 解析并流式导出；精度优先默认无损
-  lib/skp-preview-export.mjs   只读代理导出：全矩阵实例化；fast 模式才用 Meshopt 化简/贴图限长
+  lib/skp-preview-service.mjs  宿主只读预览：quality 选择、队列、v4 缓存、素材/几何统计、子进程、状态接口
+  lib/skp-preview-worker.mjs   子进程入口：OpenSKP 直接构建实例场景并导出紧凑 GLB；默认保留全部面
+  lib/skp-preview-export.mjs   只读代理导出：int16/int8 量化、WebP 贴图、全矩阵实例化；fast 才降面
   test/host-harness.{html,tsx} 与 test/host-preview-probe.mjs 真实 host + 浏览器硬件 WebGL 验收探针
   lib/hew-host.js              Hew 服务：内置启动/关闭、CDP 注入、验签更新/解包替换
   lib/hew-web-server.js        本机静态服务：Hew 网页版资源、嵌入页兼容脚本、首个空闲端口、安全路径解析

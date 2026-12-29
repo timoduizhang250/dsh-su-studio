@@ -46,11 +46,11 @@ test('preview service coalesces work, canonicalizes junctions, and reuses the ma
     "const glb = Buffer.concat([Buffer.from('glTF'), Buffer.alloc(12, 0x5a)]);",
     'fs.writeFileSync(output, glb);',
     'const fast = quality === "fast";',
-    'fs.writeFileSync(manifestPath, JSON.stringify({ version: 3, sourceBytes: fs.statSync(source).size, previewBytes: glb.length, elapsedMs: 42, buildMs: 20, textureMax: fast ? Number(textureMax) : null, trianglesBefore: 100, trianglesAfter: fast ? 50 : 100, uniqueTrianglesBefore: 10, uniqueTrianglesAfter: fast ? 5 : 10, resourcesSimplified: fast ? 2 : 0, nodesBefore: 20, nodesAfter: 4, instancedNodes: 3, meshes: 4, materials: 1, textures: 1, texturesCompressed: fast ? 1 : 0, texturesPreserved: fast ? 0 : 1, textureBytesBefore: 100, textureBytesAfter: fast ? 10 : 100, quality: fast ? "fast-preview" : "precision" }));',
+    'fs.writeFileSync(manifestPath, JSON.stringify({ version: 4, sourceBytes: fs.statSync(source).size, previewBytes: glb.length, elapsedMs: 42, buildMs: 20, textureMax: Number(textureMax), trianglesBefore: 100, trianglesAfter: fast ? 50 : 100, uniqueTrianglesBefore: 10, uniqueTrianglesAfter: fast ? 5 : 10, resourcesSimplified: fast ? 2 : 0, nodesBefore: 20, nodesAfter: 4, instancedNodes: 3, meshes: 4, materials: 1, textures: 1, texturesCompressed: 1, texturesPreserved: 0, textureBytesBefore: 100, textureBytesAfter: fast ? 10 : 40, quality: fast ? "fast-preview" : "precision" }));',
     "process.send?.({ type: 'done', elapsedMs: 42 });",
   ].join('\n'));
 
-  const service = createSkpPreviewService({ cacheDir, workerPath: worker, logger: silent, textureMax: 384 });
+  const service = createSkpPreviewService({ cacheDir, workerPath: worker, logger: silent });
   t.after(async () => {
     service.dispose();
     await rm(root, { recursive: true, force: true });
@@ -77,13 +77,13 @@ test('preview service coalesces work, canonicalizes junctions, and reuses the ma
   assert.equal(ready.key, first.key);
   assert.equal(ready.meta.previewBytes, 16);
   assert.equal(service.quality, 'precision');
-  assert.equal(service.textureMax, null, 'explicit textureMax must not enable lossy work in precision mode');
+  assert.equal(service.textureMax, 2048);
   assert.equal(ready.meta.quality, 'precision');
-  assert.equal(ready.meta.textureMax, null);
+  assert.equal(ready.meta.textureMax, 2048);
   assert.equal(ready.meta.trianglesBefore, 100);
   assert.equal(ready.meta.trianglesAfter, 100);
-  assert.equal(ready.meta.texturesCompressed, 0);
-  assert.equal(ready.meta.texturesPreserved, 1);
+  assert.equal(ready.meta.texturesCompressed, 1);
+  assert.equal(ready.meta.texturesPreserved, 0);
   assert.equal(ready.meta.elapsedMs, 42);
 
   const cached = service.previewPath(first.key);

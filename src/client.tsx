@@ -235,7 +235,7 @@ export const zh = {
   'preview.stage.read': '读取模型索引',
   'preview.stage.parse': '解析模型结构',
   'preview.stage.build': '构建实例化场景',
-  'preview.stage.export': '导出无损几何',
+  'preview.stage.export': '量化几何并压缩贴图',
   'preview.stage.optimize': '合并可复用实例并整理预览',
   'preview.stage.write': '写入预览缓存',
   'preview.stage.done': '预览缓存已就绪',
@@ -257,9 +257,9 @@ export const zh = {
   'preview.reportGeometry': '按渲染预算化简极小曲面片，并保留可复用的实例：显示 {shown} 个三角面（原场景 {before} 面）。',
   'preview.reportTextures': '{meshes} 个网格、{materials} 个材质、{textures} 张贴图（压缩 {compressed} 张，贴图长边上限 {px} px）。',
   'preview.reportReadonly': '轻量预览只读，可能省略部分细节与文本标注；源文件没有被上传、写入或修改。需要完整编辑请点“打开 Hew”。',
-  'preview.reportGeometryPrecision': '保留原始几何精度：{shown} 个三角面全部保留（源场景 {before} 面），不简化网格；可复用实例已合并为 GPU 批次。',
-  'preview.reportTexturesPrecision': '{meshes} 个网格、{materials} 个材质、{textures} 张贴图（{preserved} 张保持原始字节，不缩放、不重编码）。',
-  'preview.reportReadonlyPrecision': '精度优先预览只读，保留全部网格与贴图原始数据；不含文本标注和完整材质表。源文件没有被上传、写入或修改，需要完整编辑请点“打开 Hew”。',
+  'preview.reportGeometryPrecision': '保留全部 {shown} 个三角面（源场景 {before} 面），不简化网格；位置与法线以 16/8 位量化存储，再用完整实例矩阵还原世界坐标，可复用实例合并为 GPU 批次。',
+  'preview.reportTexturesPrecision': '{meshes} 个网格、{materials} 个材质、{textures} 张贴图（{compressed} 张转为 WebP，长边上限 {px} px、质量 {q}；贴图 {beforeBytes} → {afterBytes}）。',
+  'preview.reportReadonlyPrecision': '精度优先预览保留所有三角面与完整贴图，几何与贴图经过紧凑编码以减小缓存，并非逐字节无损；不含文本标注和完整材质表。源文件没有被上传、写入或修改，需要完整编辑请点“打开 Hew”。',
   'preview.panelFold': '打开时默认收起详情面板；可随时点右上角“展开面板”查看。',
 };
 
@@ -450,7 +450,7 @@ export const en = {
   'preview.stage.read': 'Reading the model index',
   'preview.stage.parse': 'Parsing model structure',
   'preview.stage.build': 'Building the instanced scene',
-  'preview.stage.export': 'Exporting lossless geometry',
+  'preview.stage.export': 'Quantizing geometry and compressing textures',
   'preview.stage.optimize': 'Merging reusable instances and assembling the preview',
   'preview.stage.write': 'Writing the preview cache',
   'preview.stage.done': 'Preview cache is ready',
@@ -472,9 +472,9 @@ export const en = {
   'preview.reportGeometry': 'Tiny surface patches are simplified to the render budget while reusable instances are preserved: {shown} triangles displayed ({before} in the original scene).',
   'preview.reportTextures': '{meshes} meshes, {materials} materials, {textures} textures ({compressed} compressed; longest edge capped at {px}px).',
   'preview.reportReadonly': 'The lightweight preview is read-only and may omit fine details or text labels. The source was not uploaded, written or modified. Use “Open Hew” for the complete editable model.',
-  'preview.reportGeometryPrecision': 'Original geometry is preserved: all {shown} triangles are retained ({before} in the source scene) without mesh simplification; reusable instances are merged into GPU instancing batches.',
-  'preview.reportTexturesPrecision': '{meshes} meshes, {materials} materials, {textures} textures ({preserved} keep their original bytes; no resizing or re-encoding).',
-  'preview.reportReadonlyPrecision': 'The precision-first preview is read-only and preserves the complete mesh and embedded texture data. It does not include text labels or the full material table. The source was not uploaded, written or modified; use “Open Hew” for the complete editable model.',
+  'preview.reportGeometryPrecision': 'All {shown} triangles are retained ({before} in the source scene) without mesh simplification. Positions and normals use compact 16/8-bit storage, with full per-instance matrices restoring world coordinates; reusable instances share GPU batches.',
+  'preview.reportTexturesPrecision': '{meshes} meshes, {materials} materials, {textures} textures ({compressed} encoded as WebP, longest edge up to {px}px at quality {q}; textures {beforeBytes} → {afterBytes}).',
+  'preview.reportReadonlyPrecision': 'The precision-first preview keeps every triangle and texture, using compact geometry and texture encodings to reduce cache size; it is not byte-for-byte lossless. It does not include text labels or the full material table. The source was not uploaded, written or modified; use “Open Hew” for the complete editable model.',
   'preview.panelFold': 'Details start folded when a model opens; use “Show panel” at the top right whenever you want the summary.',
 };
 
@@ -1503,10 +1503,10 @@ function SkpModelView({ report, glb, fileName, t, onAnalyze }) {
 
 /**
  * Render a host-prepared preview. By default the proxy preserves every source
- * triangle and embedded texture byte while merging repeated placements into
- * EXT_mesh_gpu_instancing batches. An explicitly selected fast preview may be
- * simplified. Either way it never re-parses hundreds of thousands of SKP
- * entities in the DSH renderer.
+ * triangle and texture while merging repeated placements into instancing
+ * batches and compacting geometry and texture storage. An explicitly selected
+ * fast preview may also simplify repeated meshes. Either way it never
+ * re-parses hundreds of thousands of SKP entities in the DSH renderer.
  */
 function HostSkpPreviewView({ meta, glb, fileName, t }) {
   const [inspectorOpen, setInspectorOpen] = useState(false);
@@ -1594,6 +1594,9 @@ function HostSkpPreviewView({ meta, glb, fileName, t }) {
                 compressed: formatNum(meta.texturesCompressed),
                 preserved: formatNum(meta.texturesPreserved),
                 px: meta.textureMax,
+                q: meta.textureQuality,
+                beforeBytes: formatBytes(meta.textureBytesBefore),
+                afterBytes: formatBytes(meta.textureBytesAfter),
               })}</div>
               <div className="skp-note">{t(isFastPreview ? 'preview.reportReadonly' : 'preview.reportReadonlyPrecision')}</div>
               <div className="skp-note">{t('preview.panelFold')}</div>
