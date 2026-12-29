@@ -7,20 +7,33 @@
  * structure / material panels come from the parsed model itself.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { SkpFile, toGLB } from 'openskp';
+import { SkpFile, buildInstancedScene, toInstancedGLB } from 'openskp';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { analyzeSkpModel, analyzeSkpScene } from './analyze.js';
 import { CSS } from './styles.js';
+import {
+  anchoredZoomPose, frameablePreviewBox, batchOpaqueInstances,
+  viewerCameraLimits, viewerClipPlanes, viewerWheelZoomFactor,
+  createInteractionPreview, setInteractionPreviewWireframe, disposeInteractionPreview,
+} from './preview-scene.js';
 
 const ID = 'dsh-su-studio';
 const NS = 'dshSuStudio';
+const INTERACTION_PREVIEW_IDLE_MS = 800;
+const INTERACTION_PREVIEW_BUILD_DELAY_MS = 300;
 const HEW_KIND = 'skp-hew';
 const HEW_TAB_ID = `${ID}:hew`;
 const HEW_DOC_ID = `${HEW_TAB_ID}:document`;
+const HEW_WEB_KIND = 'skp-hew-web';
+const HEW_WEB_TAB_ID = `${ID}:hew-web`;
 const HEW_API = '/dsh-su-studio/hew';
+const SKP_WORKER_URL = '/dsh-su-studio/hew/skp-worker.js';
+const SKP_PREVIEW_API = `${HEW_API}/skp-preview`;
+const SKP_PREVIEW_FILE_API = `${HEW_API}/skp-preview-file`;
+const SKP_PREVIEW_HEADERS = { 'x-dsh-su-studio': '1' };
 let hostCtx = null;
 
 function canOpenHewPanel() {
@@ -71,7 +84,9 @@ export const zh = {
   'viewer.aria': '3D 模型视图',
   'viewer.building': '正在构建 3D 视图…',
   'viewer.error': '3D 视图不可用：{msg}。结构与材质面板仍可使用。',
-  'viewer.hint': '左键旋转 · 右键平移 · 滚轮缩放',
+  'viewer.hint': '左键旋转 · 右键平移 · 滚轮朝指针缩放',
+  'viewer.normalized': '已自动校正 {n} 个偏移异常的组件用于预览（源文件未改）',
+  'viewer.outliers': '另有 {n} 个组件远离主体，当前视角聚焦主体',
   'splitter.title': '拖动调整高度，双击复位',
   'tabs.aria': '检查器面板',
   'tabs.structure': '结构',
@@ -141,6 +156,12 @@ export const zh = {
   'hew.openTitle': '在右侧栏打开 Hew 集成：启动插件内置的 Hew、叠加中文翻译、检查并更新内置运行文件',
   'hew.title': 'Hew 中文',
   'hew.guide': '启动插件内置的 Hew、叠加中文翻译、检查并更新内置运行文件',
+  'hew.web.title': 'Hew 网页版',
+  'hew.web.guide': '直接在 DSH 右侧栏打开完整的 Hew Web 编辑器，用浏览器内运行的 WASM 内核建模',
+  'hew.web.loading': '正在启动内置 Hew 网页版…',
+  'hew.web.error': '无法启动 Hew 网页版',
+  'hew.web.retry': '重试',
+  'hew.web.frameTitle': 'Hew 网页版编辑器',
   'hew.badge': '内置官方版 · 中文浮层',
   'hew.subtitle': '插件自带 Hew 1.5.2 官方运行文件，中文层悬浮在界面之上；建模功能保持原样，无需在本机另装 Hew。',
   'hew.loading': '正在读取 Hew 状态…',
@@ -203,6 +224,43 @@ export const zh = {
   'error.hewTitle': '无法打开这个 Hew 文件',
   'error.hewHint': '可能原因：文件读取失败、查看器模块加载失败，或该文件版本不受内置 Hew 查看器 1.5.2 支持。文件保持只读，未被修改。',
   'hew.viewer.title': 'Hew 模型查看器',
+  'preview.badge': '轻量预览',
+  'preview.precisionBadge': '精度优先',
+  'preview.preparing': '正在生成只读预览…',
+  'preview.fetching': '正在载入只读预览…',
+  'preview.errorTitle': '无法生成这个模型的只读预览',
+  'preview.note': '首次打开会在后台生成可复用缓存，原文件保持只读且不会被修改。之后再打开会直接从缓存载入。',
+  'preview.stage.queued': '排队等待预览进程',
+  'preview.stage.starting': '启动后台预览进程',
+  'preview.stage.read': '读取模型索引',
+  'preview.stage.parse': '解析模型结构',
+  'preview.stage.build': '构建实例化场景',
+  'preview.stage.export': '导出无损几何',
+  'preview.stage.optimize': '合并可复用实例并整理预览',
+  'preview.stage.write': '写入预览缓存',
+  'preview.stage.done': '预览缓存已就绪',
+  'preview.percent': '当前阶段 {percent}%',
+  'preview.source': '源文件',
+  'preview.preview': '轻量预览',
+  'preview.artifactPrecision': '只读代理',
+  'preview.nodes': '节点 {n}',
+  'preview.meshes': '{n} 个网格',
+  'preview.instances': '实例组',
+  'preview.instanceSub': '合并 {n} 个节点',
+  'preview.triangles': '显示三角面',
+  'preview.rawTriangles': '原场景 {n} 面',
+  'preview.types': '{m} 材质 · {x} 贴图',
+  'preview.generated': '生成 {s} 秒',
+  'preview.sourceMeta': '{size} · {n} 节点',
+  'preview.panelTitle': '只读预览摘要',
+  'preview.reportSetup': '首次打开耗时 {s} 秒；生成结果已落盘，后续打开直接载入，无需再次解析源文件。',
+  'preview.reportGeometry': '按渲染预算化简极小曲面片，并保留可复用的实例：显示 {shown} 个三角面（原场景 {before} 面）。',
+  'preview.reportTextures': '{meshes} 个网格、{materials} 个材质、{textures} 张贴图（压缩 {compressed} 张，贴图长边上限 {px} px）。',
+  'preview.reportReadonly': '轻量预览只读，可能省略部分细节与文本标注；源文件没有被上传、写入或修改。需要完整编辑请点“打开 Hew”。',
+  'preview.reportGeometryPrecision': '保留原始几何精度：{shown} 个三角面全部保留（源场景 {before} 面），不简化网格；可复用实例已合并为 GPU 批次。',
+  'preview.reportTexturesPrecision': '{meshes} 个网格、{materials} 个材质、{textures} 张贴图（{preserved} 张保持原始字节，不缩放、不重编码）。',
+  'preview.reportReadonlyPrecision': '精度优先预览只读，保留全部网格与贴图原始数据；不含文本标注和完整材质表。源文件没有被上传、写入或修改，需要完整编辑请点“打开 Hew”。',
+  'preview.panelFold': '打开时默认收起详情面板；可随时点右上角“展开面板”查看。',
 };
 
 export const en = {
@@ -241,7 +299,9 @@ export const en = {
   'viewer.aria': '3D model view',
   'viewer.building': 'Building 3D view…',
   'viewer.error': '3D view unavailable: {msg}. Structure and material panels still work.',
-  'viewer.hint': 'Drag to orbit · Right-drag to pan · Scroll to zoom',
+  'viewer.hint': 'Drag to orbit · Right-drag to pan · Scroll to zoom at cursor',
+  'viewer.normalized': 'Adjusted the preview position of {n} outlier component(s); the source file is unchanged',
+  'viewer.outliers': '{n} more component(s) are far from the main model; this view frames the main body',
   'splitter.title': 'Drag to resize, double-click to reset',
   'tabs.aria': 'Inspector panels',
   'tabs.structure': 'Structure',
@@ -311,6 +371,12 @@ export const en = {
   'hew.openTitle': 'Open Hew integration: launch the bundled Hew, overlay Chinese, check and install bundled updates',
   'hew.title': 'Hew 中文',
   'hew.guide': 'Launch the bundled Hew, overlay Chinese UI, and check for bundled updates',
+  'hew.web.title': 'Hew Web',
+  'hew.web.guide': 'Open the full Hew Web editor directly in the DSH right sidebar, with the WASM kernel running in the browser',
+  'hew.web.loading': 'Starting the bundled Hew Web editor…',
+  'hew.web.error': 'Could not start Hew Web',
+  'hew.web.retry': 'Retry',
+  'hew.web.frameTitle': 'Hew Web editor',
   'hew.badge': 'Bundled official build · Chinese overlay',
   'hew.subtitle': 'Ships Hew 1.5.2 official runtime files with a floating Chinese layer. Modeling features stay unchanged; no separate Hew installation is required.',
   'hew.loading': 'Reading Hew status…',
@@ -373,6 +439,43 @@ export const en = {
   'error.hewTitle': 'Could not open this Hew file',
   'error.hewHint': 'The file could not be read or the viewer module failed to load, or the file needs a newer Hew viewer than the bundled 1.5.2. It stays read-only and untouched.',
   'hew.viewer.title': 'Hew Model Viewer',
+  'preview.badge': 'Lightweight preview',
+  'preview.precisionBadge': 'Precision-first',
+  'preview.preparing': 'Preparing read-only preview…',
+  'preview.fetching': 'Loading read-only preview…',
+  'preview.errorTitle': 'Could not prepare a read-only preview',
+  'preview.note': 'The first open builds a reusable cache in the background. The source stays read-only and is never modified. Later opens load straight from cache.',
+  'preview.stage.queued': 'Waiting for the preview process',
+  'preview.stage.starting': 'Starting the background preview process',
+  'preview.stage.read': 'Reading the model index',
+  'preview.stage.parse': 'Parsing model structure',
+  'preview.stage.build': 'Building the instanced scene',
+  'preview.stage.export': 'Exporting lossless geometry',
+  'preview.stage.optimize': 'Merging reusable instances and assembling the preview',
+  'preview.stage.write': 'Writing the preview cache',
+  'preview.stage.done': 'Preview cache is ready',
+  'preview.percent': '{percent}% of this stage',
+  'preview.source': 'Source',
+  'preview.preview': 'Preview',
+  'preview.artifactPrecision': 'Read-only proxy',
+  'preview.nodes': '{n} nodes',
+  'preview.meshes': '{n} meshes',
+  'preview.instances': 'Instanced groups',
+  'preview.instanceSub': '{n} nodes merged',
+  'preview.triangles': 'Displayed triangles',
+  'preview.rawTriangles': '{n} in source scene',
+  'preview.types': '{m} materials · {x} textures',
+  'preview.generated': 'built in {s}s',
+  'preview.sourceMeta': '{size} · {n} nodes',
+  'preview.panelTitle': 'Read-only preview summary',
+  'preview.reportSetup': 'The first open took {s} seconds. The result is cached on disk, so later opens load it directly without parsing the source again.',
+  'preview.reportGeometry': 'Tiny surface patches are simplified to the render budget while reusable instances are preserved: {shown} triangles displayed ({before} in the original scene).',
+  'preview.reportTextures': '{meshes} meshes, {materials} materials, {textures} textures ({compressed} compressed; longest edge capped at {px}px).',
+  'preview.reportReadonly': 'The lightweight preview is read-only and may omit fine details or text labels. The source was not uploaded, written or modified. Use “Open Hew” for the complete editable model.',
+  'preview.reportGeometryPrecision': 'Original geometry is preserved: all {shown} triangles are retained ({before} in the source scene) without mesh simplification; reusable instances are merged into GPU instancing batches.',
+  'preview.reportTexturesPrecision': '{meshes} meshes, {materials} materials, {textures} textures ({preserved} keep their original bytes; no resizing or re-encoding).',
+  'preview.reportReadonlyPrecision': 'The precision-first preview is read-only and preserves the complete mesh and embedded texture data. It does not include text labels or the full material table. The source was not uploaded, written or modified; use “Open Hew” for the complete editable model.',
+  'preview.panelFold': 'Details start folded when a model opens; use “Show panel” at the top right whenever you want the summary.',
 };
 
 export function interpolate(template, params) {
@@ -505,6 +608,7 @@ function IconChevron() {
 
 function disposeObject(root) {
   root.traverse((obj) => {
+    if (obj.isInstancedMesh && typeof obj.dispose === 'function') obj.dispose();
     if (obj.geometry && typeof obj.geometry.dispose === 'function') obj.geometry.dispose();
     const materials = Array.isArray(obj.material) ? obj.material : [obj.material];
     for (const material of materials) {
@@ -518,12 +622,59 @@ function disposeObject(root) {
   });
 }
 
+const FULL_INSTANCING_EXTENSION = 'DSH_mesh_gpu_instancing';
+
+// Three's built-in EXT_mesh_gpu_instancing loader rebuilds each placement from
+// translation / rotation / scale. SketchUp transforms may also contain shear,
+// so preview GLBs carry one complete column-major 4x4 matrix per placement.
+// InstancedMesh.instanceMatrix accepts those directly and keeps positions
+// faithful to the source transform chain.
+function registerFullMatrixInstancing(loader) {
+  loader.register((parser) => ({
+    name: FULL_INSTANCING_EXTENSION,
+    createNodeMesh(nodeIndex) {
+      const nodeDef = parser.json.nodes[nodeIndex];
+      const definition = nodeDef?.extensions?.[FULL_INSTANCING_EXTENSION];
+      if (!definition || nodeDef.mesh === undefined) return null;
+      const meshDef = parser.json.meshes[nodeDef.mesh];
+      for (const primitive of meshDef?.primitives ?? []) {
+        if ((primitive.mode ?? 4) !== 4) return null;
+      }
+      const accessorIndex = definition.attributes?.MATRIX;
+      if (!Number.isInteger(accessorIndex)) return null;
+      return Promise.all([
+        parser.getDependency('accessor', accessorIndex),
+        parser.createNodeMesh(nodeIndex),
+      ]).then(([matrix, nodeObject]) => {
+        if (matrix.itemSize !== 16 || !matrix.array || matrix.array.length < matrix.count * 16) {
+          throw new Error('invalid full-matrix instancing accessor');
+        }
+        const meshes = nodeObject.isGroup ? nodeObject.children.slice() : [nodeObject];
+        const instancedMeshes = meshes.map((mesh) => {
+          const instancedMesh = new THREE.InstancedMesh(mesh.geometry, mesh.material, matrix.count);
+          instancedMesh.instanceMatrix = new THREE.InstancedBufferAttribute(matrix.array, 16, matrix.normalized === true);
+          THREE.Object3D.prototype.copy.call(instancedMesh, mesh);
+          parser.assignFinalMaterial(instancedMesh);
+          return instancedMesh;
+        });
+        if (nodeObject.isGroup) {
+          nodeObject.clear();
+          nodeObject.add(...instancedMeshes);
+          return nodeObject;
+        }
+        return instancedMeshes[0];
+      });
+    },
+  }));
+}
+
 function Viewer3D({ glb, t, inspectorOpen, onToggleInspector, refitSignal }) {
   const containerRef = useRef(null);
   const canvasRef = useRef(null);
   const fitRef = useRef(() => {});
   const [glError, setGlError] = useState('');
   const [sceneReady, setSceneReady] = useState(false);
+  const [placementNotice, setPlacementNotice] = useState('');
 
   useEffect(() => {
     const container = containerRef.current;
@@ -531,18 +682,43 @@ function Viewer3D({ glb, t, inspectorOpen, onToggleInspector, refitSignal }) {
     if (!container || !canvas || !glb) return undefined;
 
     let disposed = false;
-    let raf = 0;
+    let frame = 0;
+    let updatingControls = false;
+    let cameraPoseValid = false;
+    const lastCameraPosition = new THREE.Vector3();
+    const lastCameraQuaternion = new THREE.Quaternion();
     let renderer = null;
     let scene = null;
     let camera = null;
     let controls = null;
+    let updateClipPlanes = () => {};
+    let resetZoomAnchor = () => {};
+    let removeZoomAnchorListeners = () => {};
     let grid = null;
     let modelRoot = null;
+    let interactionPreview = null;
+    let interactionPreviewActive = false;
+    let interactionHeld = false;
+    let interactionMoving = false;
+    let interactionResetTimer = 0;
+    let interactionBuildTimer = 0;
+    let clearInteractionResetTimer = () => {};
+    let showInteractionPreview = () => {};
+    let noteDirectInteraction = () => {};
+    let scheduleInteractionRestore = () => {};
+    let beginInteraction = () => {};
+    let endInteraction = () => {};
+    let buildInteractionPreview = () => {};
     let pmrem = null;
     let envRT = null;
     let resizeObs = null;
+    // Render on demand instead of spinning at 60 fps while the camera is
+    // still. OrbitControls emits `change` on drag, zoom, wheel and damping
+    // steps; resize and fit request a frame explicitly as well.
+    let invalidate = () => {};
     setGlError('');
     setSceneReady(false);
+    setPlacementNotice('');
 
     const fail = (err) => {
       if (disposed) return;
@@ -587,11 +763,13 @@ function Viewer3D({ glb, t, inspectorOpen, onToggleInspector, refitSignal }) {
 
     const resize = () => {
       if (disposed || !renderer || !camera) return;
+      resetZoomAnchor();
       const width = Math.max(1, container.clientWidth);
       const height = Math.max(1, container.clientHeight);
       renderer.setSize(width, height, false);
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
+      invalidate();
     };
     resizeObs = new ResizeObserver(resize);
     resizeObs.observe(container);
@@ -600,12 +778,24 @@ function Viewer3D({ glb, t, inspectorOpen, onToggleInspector, refitSignal }) {
     const center = new THREE.Vector3(0, 0, 0);
     let radius = 1;
     const loader = new GLTFLoader();
+    registerFullMatrixInstancing(loader);
     loader.parse(glb, '', (gltf) => {
       if (disposed) { disposeObject(gltf.scene); return; }
       try {
         modelRoot = gltf.scene;
         scene.add(modelRoot);
-        const box = new THREE.Box3().setFromObject(modelRoot);
+        const placement = frameablePreviewBox(modelRoot);
+        const batches = batchOpaqueInstances(modelRoot);
+        container.__skpViewerStats = {
+          ...placement,
+          normalized: placement.normalized,
+          omitted: placement.omitted,
+          ...batches,
+          interaction: { ready: false, active: false },
+        };
+        if (placement.normalized > 0) setPlacementNotice(t('viewer.normalized', { n: placement.normalized }));
+        else if (placement.omitted > 0) setPlacementNotice(t('viewer.outliers', { n: placement.omitted }));
+        const box = placement.box;
         if (box.isEmpty()) {
           center.set(0, 0, 0);
           radius = 1;
@@ -628,13 +818,103 @@ function Viewer3D({ glb, t, inspectorOpen, onToggleInspector, refitSignal }) {
         controls = new OrbitControls(camera, canvas);
         controls.enableDamping = true;
         controls.dampingFactor = 0.09;
+        controls.zoomSpeed = 1.8;
+        controls.zoomToCursor = false;
         controls.screenSpacePanning = true;
-        controls.minDistance = radius * 0.12;
-        controls.maxDistance = radius * 14;
+        controls.cursor.copy(center);
+        controls.maxTargetRadius = radius * 1.15;
+        const cameraLimits = viewerCameraLimits(radius);
+        controls.minDistance = cameraLimits.minDistance;
+        controls.maxDistance = cameraLimits.maxDistance;
         controls.maxPolarAngle = Math.PI * 0.94;
+        controls.addEventListener('change', invalidate);
+        controls.addEventListener('start', beginInteraction);
+        controls.addEventListener('end', endInteraction);
+        // Let OrbitControls own orbit/pan, but handle wheel-over-surface here.
+        // The stock wheel/raycast dolly moves the camera along the pointer ray
+        // by an amount derived from camera-to-target distance. On a shallow
+        // site that can pass through the surface under the cursor. Instead
+        // scale both the camera position and orbit target about that surface
+        // point: the view direction never changes, the anchor stays under the
+        // pointer, and the camera approaches it asymptotically.
+        const zoomRaycaster = new THREE.Raycaster();
+        const zoomPointer = new THREE.Vector2();
+        const zoomAnchor = {
+          active: false, x: 0, y: 0, point: new THREE.Vector3(),
+        };
+        const clearZoomAnchor = () => { zoomAnchor.active = false; };
+        resetZoomAnchor = clearZoomAnchor;
+        const zoomAtPointer = (event) => {
+          if (disposed || !controls || !camera || !modelRoot || !renderer) return false;
+          if (!controls.enabled || !controls.enableZoom || controls.state !== -1) return false;
+          const rect = canvas.getBoundingClientRect();
+          if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) return false;
+          // Keep following the same surface point while the wheel turns. A
+          // fresh pick on every tick would be both slower and unstable. The
+          // orientation-preserving formula keeps this anchor under the same
+          // screen coordinates for the whole wheel gesture.
+          if (!zoomAnchor.active || zoomAnchor.x !== event.clientX || zoomAnchor.y !== event.clientY) {
+            zoomPointer.set(
+              ((event.clientX - rect.left) / rect.width) * 2 - 1,
+              -((event.clientY - rect.top) / rect.height) * 2 + 1,
+            );
+            zoomRaycaster.setFromCamera(zoomPointer, camera);
+            const hit = zoomRaycaster.intersectObject(modelRoot, true)[0];
+            if (!hit || !Number.isFinite(hit.distance)) {
+              // Wheel over empty space falls back to normal orbit zoom around
+              // the existing target.
+              zoomAnchor.active = false;
+              return false;
+            }
+            zoomAnchor.active = true;
+            zoomAnchor.x = event.clientX;
+            zoomAnchor.y = event.clientY;
+            zoomAnchor.point.copy(hit.point);
+          }
+          let delta = event.deltaY;
+          if (event.deltaMode === 1) delta *= 16;
+          else if (event.deltaMode === 2) delta *= 100;
+          if (event.ctrlKey) delta *= 10;
+          if (!Number.isFinite(delta) || delta === 0) return false;
+          const factor = viewerWheelZoomFactor(delta, controls.zoomSpeed);
+          const pose = anchoredZoomPose(camera.position, controls.target, zoomAnchor.point, factor, controls.minDistance, controls.maxDistance);
+          if (!pose) return false;
+          camera.position.copy(pose.position);
+          controls.target.copy(pose.target);
+          camera.updateMatrixWorld(true);
+          updateClipPlanes();
+          noteDirectInteraction();
+          invalidate();
+          return true;
+        };
+        // Capture before OrbitControls' bubble listener. Stop only events we
+        // actually handled so empty-space wheel zoom keeps the stock behavior.
+        const anchorZoomAtPointer = (event) => {
+          if (!zoomAtPointer(event)) return;
+          event.preventDefault();
+          event.stopImmediatePropagation();
+        };
+        canvas.addEventListener('wheel', anchorZoomAtPointer, { capture: true, passive: false });
+        canvas.addEventListener('pointerdown', clearZoomAnchor, { capture: true, passive: true });
+        removeZoomAnchorListeners = () => {
+          canvas.removeEventListener('wheel', anchorZoomAtPointer, { capture: true });
+          canvas.removeEventListener('pointerdown', clearZoomAnchor, { capture: true });
+        };
+
+        updateClipPlanes = () => {
+          if (disposed || !camera || !controls) return;
+          const clip = viewerClipPlanes(radius, camera.position.distanceTo(controls.target));
+          if (clip.near === camera.near && clip.far === camera.far) return;
+          camera.near = clip.near;
+          camera.far = clip.far;
+          camera.updateProjectionMatrix();
+        };
 
         const fit = () => {
           if (disposed || !camera || !controls) return;
+          clearInteractionResetTimer();
+          showInteractionPreview(false);
+          resetZoomAnchor();
           resize();
           const aspect = Math.max(0.05, camera.aspect);
           const vFov = THREE.MathUtils.degToRad(camera.fov);
@@ -643,36 +923,156 @@ function Viewer3D({ glb, t, inspectorOpen, onToggleInspector, refitSignal }) {
           const dist = (radius / Math.sin(fitFov / 2)) * 1.1;
           const dir = new THREE.Vector3(0.95, 0.7, 1.25).normalize();
           camera.position.copy(center).addScaledVector(dir, dist);
-          camera.near = Math.max(radius * 0.005, 0.0001);
-          camera.far = Math.max(radius * 200, 100);
-          camera.updateProjectionMatrix();
           controls.target.copy(center);
-          controls.minDistance = radius * 0.12;
-          controls.maxDistance = radius * 14;
+          controls.minDistance = cameraLimits.minDistance;
+          controls.maxDistance = cameraLimits.maxDistance;
+          updateClipPlanes();
           controls.update();
         };
         fitRef.current = fit;
         fit();
         setSceneReady(true);
-
-        const tick = () => {
-          if (disposed) return;
-          raf = requestAnimationFrame(tick);
-          if (controls) controls.update();
-          renderer.render(scene, camera);
-        };
-        tick();
+        invalidate();
+        interactionBuildTimer = window.setTimeout(buildInteractionPreview, INTERACTION_PREVIEW_BUILD_DELAY_MS);
       } catch (err) {
         fail(err);
       }
     }, (err) => fail(err));
 
+    invalidate = () => {
+      if (disposed || frame || updatingControls || !controls || !renderer || !scene || !camera) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        if (disposed || !controls || !renderer || !scene || !camera) return;
+        try {
+          let controlsMoving = false;
+          updatingControls = true;
+          try {
+            controlsMoving = controls.update();
+          } finally {
+            updatingControls = false;
+          }
+          updateClipPlanes();
+          // OrbitControls decides whether to keep damping against an absolute
+          // world-space epsilon. On a large site model that threshold can be
+          // far below one screen pixel, leaving the loop running for seconds
+          // after the motion has become invisible. Stop once both the camera
+          // translation and rotation since the previous frame are sub-pixel.
+          const positionEpsilon = Math.max(radius * 2e-4, 1e-4);
+          const positionMoved = camera.position.distanceToSquared(lastCameraPosition) > positionEpsilon * positionEpsilon;
+          const rotationMoved = 8 * (1 - Math.abs(camera.quaternion.dot(lastCameraQuaternion))) > 1e-3 * 1e-3;
+          const cameraMoved = !cameraPoseValid || positionMoved || rotationMoved;
+          lastCameraPosition.copy(camera.position);
+          lastCameraQuaternion.copy(camera.quaternion);
+          cameraPoseValid = true;
+          interactionMoving = Boolean(controlsMoving && cameraMoved);
+          renderer.render(scene, camera);
+          // Damping keeps changing the camera after the last pointer event;
+          // keep scheduling only while that change is still visible.
+          if (interactionPreviewActive) {
+            if (interactionHeld) clearInteractionResetTimer();
+            else if (!interactionMoving) scheduleInteractionRestore();
+          }
+          if (controlsMoving && cameraMoved) invalidate();
+        } catch (err) {
+          fail(err);
+        }
+      });
+    };
+
+    clearInteractionResetTimer = () => {
+      if (!interactionResetTimer) return;
+      window.clearTimeout(interactionResetTimer);
+      interactionResetTimer = 0;
+    };
+    showInteractionPreview = (active) => {
+      if (disposed || !interactionPreview || !modelRoot) return;
+      const next = Boolean(active);
+      if (interactionPreviewActive === next) return;
+      interactionPreviewActive = next;
+      interactionPreview.root.visible = next;
+      modelRoot.visible = !next;
+      setInteractionPreviewWireframe(interactionPreview, next);
+      const viewerStats = container.__skpViewerStats;
+      if (viewerStats && viewerStats.interaction) viewerStats.interaction.active = next;
+      invalidate();
+    };
+    noteDirectInteraction = () => {
+      if (disposed || !interactionPreview) return;
+      clearInteractionResetTimer();
+      if (!interactionPreviewActive) showInteractionPreview(true);
+    };
+    beginInteraction = () => {
+      if (disposed) return;
+      interactionHeld = true;
+      if (!interactionPreview) return;
+      clearInteractionResetTimer();
+      if (!interactionPreviewActive) showInteractionPreview(true);
+    };
+    endInteraction = () => {
+      interactionHeld = false;
+      if (interactionPreviewActive) {
+        clearInteractionResetTimer();
+        scheduleInteractionRestore();
+        invalidate();
+      }
+    };
+    scheduleInteractionRestore = (delay = INTERACTION_PREVIEW_IDLE_MS) => {
+      if (disposed || interactionHeld || interactionResetTimer) return;
+      interactionResetTimer = window.setTimeout(() => {
+        interactionResetTimer = 0;
+        if (disposed || interactionHeld) return;
+        // The idle countdown starts when the hand stops, not when the last
+        // damping frame settles. Keep the lightweight preview through any
+        // remaining camera motion, then switch as soon as it is invisible.
+        if (interactionMoving) {
+          scheduleInteractionRestore(100);
+          return;
+        }
+        showInteractionPreview(false);
+      }, delay);
+    };
+    buildInteractionPreview = () => {
+      interactionBuildTimer = 0;
+      if (disposed || !scene || !modelRoot) return;
+      const preview = createInteractionPreview(modelRoot);
+      if (!preview) return;
+      interactionPreview = preview;
+      scene.add(preview.root);
+      const viewerStats = container.__skpViewerStats;
+      if (viewerStats) {
+        viewerStats.interaction = { ready: true, active: false, ...preview.stats };
+      }
+      if (interactionHeld) showInteractionPreview(true);
+    };
+
     return () => {
       disposed = true;
-      cancelAnimationFrame(raf);
+      cancelAnimationFrame(frame);
+      frame = 0;
       fitRef.current = () => {};
       if (resizeObs) resizeObs.disconnect();
-      if (controls) { controls.dispose(); controls = null; }
+      updateClipPlanes = () => {};
+      removeZoomAnchorListeners();
+      removeZoomAnchorListeners = () => {};
+      resetZoomAnchor = () => {};
+      if (interactionBuildTimer) { window.clearTimeout(interactionBuildTimer); interactionBuildTimer = 0; }
+      clearInteractionResetTimer();
+      if (interactionPreview) {
+        interactionPreview.root.visible = false;
+        if (modelRoot) modelRoot.visible = true;
+        disposeInteractionPreview(interactionPreview);
+        interactionPreview = null;
+      }
+      interactionPreviewActive = false;
+      if (controls) {
+        controls.removeEventListener('change', invalidate);
+        controls.removeEventListener('start', beginInteraction);
+        controls.removeEventListener('end', endInteraction);
+        controls.dispose();
+        controls = null;
+      }
+      invalidate = () => {};
       if (grid) {
         scene.remove(grid);
         if (grid.geometry) grid.geometry.dispose();
@@ -718,6 +1118,7 @@ function Viewer3D({ glb, t, inspectorOpen, onToggleInspector, refitSignal }) {
         </button>
       </div>
       {sceneReady && !glError && <div className="skp-hint">{t('viewer.hint')}</div>}
+      {sceneReady && !glError && placementNotice && <div className="skp-placement-note">{placementNotice}</div>}
     </div>
   );
 }
@@ -884,7 +1285,9 @@ function SkpModelView({ report, glb, fileName, t, onAnalyze }) {
   const [tab, setTab] = useState(report.quick ? 'structure' : (report.warnCount > 0 ? 'checks' : 'structure'));
   const [expanded, setExpanded] = useState(() => collectExpanded(report.tree));
   const [viewerPct, setViewerPct] = useState(46);
-  const [inspectorOpen, setInspectorOpen] = useState(true);
+  // Start with only the 3D viewport so the model gets the full sidebar width
+  // and height; the structure/check/material inspector is one click away.
+  const [inspectorOpen, setInspectorOpen] = useState(false);
   const [refitSignal, setRefitSignal] = useState(0);
   const [dragging, setDragging] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
@@ -896,7 +1299,7 @@ function SkpModelView({ report, glb, fileName, t, onAnalyze }) {
     setTab(report.quick ? 'structure' : (report.warnCount > 0 ? 'checks' : 'structure'));
     setExpanded(collectExpanded(report.tree));
     setViewerPct(46);
-    setInspectorOpen(true);
+    setInspectorOpen(false);
     setRefitSignal(0);
     setAnalyzeError(null);
     // Quick mode upgrades the report object in place (same glb). Only a new
@@ -913,9 +1316,16 @@ function SkpModelView({ report, glb, fileName, t, onAnalyze }) {
     if (analyzing || typeof onAnalyze !== 'function') return;
     setAnalyzing(true);
     setAnalyzeError(null);
-    // Let the "analysing" state paint before the synchronous raw parse starts.
-    setTimeout(() => {
-      try { onAnalyze(); } catch (err) { setAnalyzeError(err && err.message ? err.message : String(err)); } finally { setAnalyzing(false); }
+    // Let the "analysing" state paint, then await either the worker or the
+    // inline fallback before clearing the busy state.
+    setTimeout(async () => {
+      try {
+        await onAnalyze();
+      } catch (err) {
+        if (err?.code !== 'skp-cancelled') setAnalyzeError(err && err.message ? err.message : String(err));
+      } finally {
+        setAnalyzing(false);
+      }
     }, 30);
   }, [analyzing, onAnalyze]);
 
@@ -1088,6 +1498,188 @@ function SkpModelView({ report, glb, fileName, t, onAnalyze }) {
         )}
       </div>
     </>
+  );
+}
+
+/**
+ * Render a host-prepared preview. By default the proxy preserves every source
+ * triangle and embedded texture byte while merging repeated placements into
+ * EXT_mesh_gpu_instancing batches. An explicitly selected fast preview may be
+ * simplified. Either way it never re-parses hundreds of thousands of SKP
+ * entities in the DSH renderer.
+ */
+function HostSkpPreviewView({ meta, glb, fileName, t }) {
+  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [refitSignal, setRefitSignal] = useState(0);
+  const isFastPreview = meta.quality === 'fast-preview';
+  const badgeKey = isFastPreview ? 'preview.badge' : 'preview.precisionBadge';
+  const toggleInspector = useCallback(() => setInspectorOpen((v) => !v), []);
+  useEffect(() => {
+    const timer = setTimeout(() => setRefitSignal((s) => s + 1), 90);
+    return () => clearTimeout(timer);
+  }, [inspectorOpen]);
+  const seconds = Math.max(0.1, (Number(meta.elapsedMs) || 0) / 1000);
+  const stats = [
+    { label: t('preview.source'), value: formatBytes(meta.sourceBytes), sub: t('preview.nodes', { n: formatNum(meta.nodesBefore) }) },
+    { label: t(isFastPreview ? 'preview.preview' : 'preview.artifactPrecision'), value: formatBytes(meta.previewBytes), sub: t('preview.meshes', { n: formatNum(meta.meshes) }) },
+    { label: t('preview.instances'), value: formatNum(meta.instancedNodes), sub: t('preview.instanceSub', { n: formatNum(Math.max(0, (meta.nodesBefore || 0) - (meta.nodesAfter || 0))) }) },
+    { label: t('preview.triangles'), value: formatNum(meta.trianglesAfter), sub: t('preview.rawTriangles', { n: formatNum(meta.trianglesBefore) }) },
+  ];
+  return (
+    <>
+      <header className="skp-head">
+        <div className="skp-title-row">
+          <span className="skp-logo"><IconCube /></span>
+          <span className="skp-filename" title={fileName}>{fileName}</span>
+          <span className="skp-preview-badge">{t(badgeKey)}</span>
+          <span className="skp-badge-ro">{t('readonly')}</span>
+          {canOpenHewPanel() && (
+            <button type="button" className="skp-hew-open" onClick={openHewPanel} title={t('hew.openTitle')}>
+              <span className="skp-hew-open-dot" aria-hidden="true" />
+              {t('hew.open')}
+            </button>
+          )}
+        </div>
+        <div className="skp-subrow">
+          <button
+            type="button"
+            className="skp-verdict quick"
+            onClick={() => setInspectorOpen(true)}
+            title={t('preview.panelTitle')}
+          >
+            <span className="skp-verdict-dot" aria-hidden="true" />
+            <span>{t(badgeKey)}</span>
+          </button>
+          <div className="skp-meta">
+            <span>{formatBytes(meta.sourceBytes)}</span>
+            <span className="skp-meta-sep">·</span>
+            <span>{t('preview.generated', { s: seconds.toFixed(1) })}</span>
+            <span className="skp-meta-sep">·</span>
+            <span>{t('preview.types', { m: formatNum(meta.materials), x: formatNum(meta.textures) })}</span>
+          </div>
+        </div>
+        <div className="skp-stats is-quick">
+          {stats.map((stat, index) => (
+            <div className="skp-stat" key={index}>
+              <div className="skp-stat-label">{stat.label}</div>
+              <div className="skp-stat-value">{stat.value}</div>
+              <div className="skp-stat-sub">{stat.sub}</div>
+            </div>
+          ))}
+        </div>
+      </header>
+
+      <div className="skp-stage">
+        <div
+          className={`skp-viewer${inspectorOpen ? '' : ' is-expanded'}`}
+          style={inspectorOpen ? { flex: '0 0 56%' } : undefined}
+        >
+          <Viewer3D
+            glb={glb}
+            t={t}
+            inspectorOpen={inspectorOpen}
+            onToggleInspector={toggleInspector}
+            refitSignal={refitSignal}
+          />
+        </div>
+        {inspectorOpen && (
+          <div className="skp-inspector">
+            <div className="skp-panel">
+              <div className="skp-note">{t('preview.reportSetup', { s: seconds.toFixed(1) })}</div>
+              <div className="skp-note">{t(isFastPreview ? 'preview.reportGeometry' : 'preview.reportGeometryPrecision', { shown: formatNum(meta.trianglesAfter), before: formatNum(meta.trianglesBefore) })}</div>
+              <div className="skp-note">{t(isFastPreview ? 'preview.reportTextures' : 'preview.reportTexturesPrecision', {
+                meshes: formatNum(meta.meshes),
+                materials: formatNum(meta.materials),
+                textures: formatNum(meta.textures),
+                compressed: formatNum(meta.texturesCompressed),
+                preserved: formatNum(meta.texturesPreserved),
+                px: meta.textureMax,
+              })}</div>
+              <div className="skp-note">{t(isFastPreview ? 'preview.reportReadonly' : 'preview.reportReadonlyPrecision')}</div>
+              <div className="skp-note">{t('preview.panelFold')}</div>
+            </div>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+/**
+ * Full Hew Web editor, hosted on its own loopback origin and embedded in the
+ * right sidebar. The host only serves static files; the WASM kernel, WebGL
+ * renderer, file handling and browser storage all stay inside the iframe.
+ */
+export function HewWebPanel({ t }) {
+  const [url, setUrl] = useState('');
+  const [error, setError] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let alive = true;
+    setUrl('');
+    setError(null);
+    (async () => {
+      try {
+        const res = await fetch(`${HEW_API}/web-info`, {
+          method: 'GET',
+          headers: { 'x-dsh-su-studio': '1' },
+          cache: 'no-store',
+        });
+        let data = null;
+        try { data = await res.json(); } catch { /* non-JSON */ }
+        if (!res.ok || !data || data.ok === false) {
+          throw new Error((data && data.message) || `HTTP ${res.status}`);
+        }
+        if (typeof data.url !== 'string' || !/^http:\/\/127\.0\.0\.1:\d+\/$/.test(data.url)) {
+          throw new Error('The host returned an invalid Hew Web URL.');
+        }
+        if (typeof data.embedUrl !== 'string' || !/^http:\/\/127\.0\.0\.1:\d+\/relay\/__dsh_embed__$/.test(data.embedUrl)) {
+          throw new Error('The host returned an invalid embedded Hew Web URL.');
+        }
+        if (alive) setUrl(data.embedUrl);
+      } catch (err) {
+        if (alive) setError(String((err && err.message) || err));
+      }
+    })();
+    return () => { alive = false; };
+  }, [attempt]);
+
+  if (error) {
+    return (
+      <div className="skp-root hew-web-panel">
+        <style>{CSS}</style>
+        <div className="hew-state">
+          <div className="hew-state-title">{t('hew.web.error')}</div>
+          <div className="hew-state-detail">{error}</div>
+          <button type="button" className="hew-btn primary" onClick={() => setAttempt((n) => n + 1)}>{t('hew.web.retry')}</button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!url) {
+    return (
+      <div className="skp-root hew-web-panel">
+        <style>{CSS}</style>
+        <div className="hew-state">
+          <span className="hew-spinner" aria-hidden="true" />
+          <div className="hew-state-title">{t('hew.web.loading')}</div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="skp-root hew-web-panel">
+      <style>{CSS}</style>
+      <iframe
+        className="hew-web-frame"
+        src={url}
+        title={t('hew.web.frameTitle')}
+        allow="fullscreen; clipboard-read; clipboard-write"
+      />
+    </div>
   );
 }
 
@@ -1395,9 +1987,103 @@ export function HewPanel({ t }) {
   );
 }
 
+let skpWorkerRequestSeq = 0;
+
+/**
+ * Run one OpenSKP task off the UI thread. The same-origin worker is shipped
+ * beside the client bundle. Hosts that cannot start a Worker get a typed
+ * `skp-worker-unavailable` error so callers can fall back without treating a
+ * genuine parse error as a worker failure.
+ */
+function skpWorkerRequest(message, { signal } = {}) {
+  const unavailable = (cause) => {
+    const error = cause instanceof Error ? cause : new Error(String(cause || 'SKP worker unavailable.'));
+    error.code = 'skp-worker-unavailable';
+    return error;
+  };
+  if (typeof Worker !== 'function') return Promise.reject(unavailable('当前环境不支持 Web Worker。'));
+  let worker;
+  try {
+    worker = new Worker(SKP_WORKER_URL);
+  } catch (error) {
+    return Promise.reject(unavailable(error));
+  }
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let onAbort = null;
+    const finish = (ok, value) => {
+      if (settled) return;
+      settled = true;
+      if (onAbort) signal?.removeEventListener?.('abort', onAbort);
+      worker.onmessage = null;
+      worker.onerror = null;
+      worker.onmessageerror = null;
+      try { worker.terminate(); } catch { /* already gone */ }
+      if (ok) resolve(value);
+      else reject(value);
+    };
+    onAbort = () => {
+      const error = new Error('SKP worker request cancelled.');
+      error.code = 'skp-cancelled';
+      finish(false, error);
+    };
+    if (signal?.aborted) {
+      onAbort();
+      return;
+    }
+    signal?.addEventListener?.('abort', onAbort, { once: true });
+    worker.onmessage = (event) => {
+      const data = event.data || {};
+      if (settled || data.id !== message.id) return;
+      if (data.type === 'result') {
+        finish(true, data);
+      } else {
+        const error = new Error(data.message || 'SKP worker failed.');
+        if (data.stack) error.stack = data.stack;
+        finish(false, error);
+      }
+    };
+    worker.onerror = (event) => finish(false, unavailable(event?.message || 'SKP worker failed to start.'));
+    worker.onmessageerror = () => finish(false, new Error('SKP worker message could not be decoded.'));
+    try {
+      worker.postMessage(message);
+    } catch (error) {
+      finish(false, unavailable(error));
+    }
+  });
+}
+
+function previewSkpOnMainThread(input, byteLength) {
+  const t0 = performance.now();
+  const scene = buildInstancedScene(input, { includeCurveSets: false });
+  const t1 = performance.now();
+  const glbBytes = toInstancedGLB(scene, { textures: true });
+  const t2 = performance.now();
+  const report = analyzeSkpScene(scene, {
+    scene,
+    byteLength,
+    timings: { parseMs: 0, buildMs: Math.round(t1 - t0), glbMs: Math.round(t2 - t1) },
+  });
+  const glb = glbBytes.buffer.slice(glbBytes.byteOffset, glbBytes.byteOffset + glbBytes.byteLength);
+  return { report, glb };
+}
+
+function analyzeSkpOnMainThread(input, byteLength, report) {
+  const t0 = performance.now();
+  const model = SkpFile.fromBuffer(input).parse();
+  const t1 = performance.now();
+  return analyzeSkpModel(model, {
+    byteLength,
+    timings: { ...report.timings, parseMs: Math.round(t1 - t0) },
+    triangles: report.counts.triangles,
+    boundsSize: report.file.boundsSize,
+  });
+}
+
 function SkpBytesDocument({ bytes, byteLength, fileName, t, onRetry, embedded = false, readError = null }) {
   const [state, setState] = useState({ phase: 'loading' });
   const [reloadKey, setReloadKey] = useState(0);
+  const analysisAbortRef = useRef(null);
 
   useEffect(() => {
     if (readError || !bytes) {
@@ -1405,51 +2091,81 @@ function SkpBytesDocument({ bytes, byteLength, fileName, t, onRetry, embedded = 
       return undefined;
     }
     let cancelled = false;
+    const abort = typeof AbortController === 'function' ? new AbortController() : null;
+    analysisAbortRef.current?.abort();
+    analysisAbortRef.current = null;
     setState({ phase: 'loading' });
     const timer = setTimeout(() => {
       if (cancelled) return;
-      try {
-        const t0 = performance.now();
-        // OpenSKP reads the buffer without mutating it; avoid cloning the
-        // whole file again. buildScene() already walks the raw model once —
-        // calling parse() as well doubled that work just for the inspector.
-        // Render the scene first and parse for the structural audit on demand.
-        const input = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes.buffer || bytes, bytes.byteOffset || 0, bytes.byteLength);
-        const doc = SkpFile.fromBuffer(input);
-        const scene = doc.buildScene({ includeCurveSets: false });
-        const t1 = performance.now();
-        const glbBytes = toGLB(scene, { textures: true });
-        const t2 = performance.now();
-        const report = analyzeSkpScene(scene, {
-          scene,
-          byteLength: typeof byteLength === 'number' && byteLength > 0 ? byteLength : bytes.byteLength,
-          timings: { parseMs: 0, buildMs: Math.round(t1 - t0), glbMs: Math.round(t2 - t1) },
-        });
-        const glb = glbBytes.buffer.slice(glbBytes.byteOffset, glbBytes.byteOffset + glbBytes.byteLength);
-        if (!cancelled) setState({ phase: 'ready', report, glb });
-      } catch (err) {
-        if (!cancelled) setState({ phase: 'error', message: err && err.message ? err.message : String(err) });
-      }
+      const input = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes.buffer || bytes, bytes.byteOffset || 0, bytes.byteLength);
+      const normalizedLength = typeof byteLength === 'number' && byteLength > 0 ? byteLength : bytes.byteLength;
+      const runInline = () => {
+        if (cancelled) return;
+        try {
+          const result = previewSkpOnMainThread(input, normalizedLength);
+          if (!cancelled) setState({ phase: 'ready', report: result.report, glb: result.glb });
+        } catch (err) {
+          if (!cancelled) setState({ phase: 'error', message: err && err.message ? err.message : String(err) });
+        }
+      };
+      // OpenSKP reads the buffer without mutating it; avoid cloning the whole
+      // file in this thread. With a Worker, postMessage structured-clones the
+      // bytes and OpenSKP parses/builds there, so the sidebar keeps painting
+      // and responding even while a large model is being prepared.
+      skpWorkerRequest(
+        { id: (skpWorkerRequestSeq += 1), type: 'preview', bytes: input, byteLength: normalizedLength },
+        { signal: abort?.signal },
+      ).then((message) => {
+        if (!cancelled) setState({ phase: 'ready', report: message.report, glb: message.glb });
+      }).catch((err) => {
+        if (cancelled || err?.code === 'skp-cancelled') return;
+        if (err?.code === 'skp-worker-unavailable') runInline();
+        else setState({ phase: 'error', message: err && err.message ? err.message : String(err) });
+      });
     }, 30);
-    return () => { cancelled = true; clearTimeout(timer); };
+    return () => { cancelled = true; clearTimeout(timer); abort?.abort(); };
   }, [bytes, byteLength, reloadKey, readError]);
+
+  useEffect(() => () => { analysisAbortRef.current?.abort(); }, []);
 
   /** Detailed structural audit, only when the user explicitly asks for it. */
   const analyzeFull = () => {
-    if (state.phase !== 'ready' || !state.report.quick) return;
+    if (state.phase !== 'ready' || !state.report.quick) return Promise.resolve();
+    const snapshot = state;
     const input = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes.buffer || bytes, bytes.byteOffset || 0, bytes.byteLength);
-    const t0 = performance.now();
-    const model = SkpFile.fromBuffer(input).parse();
-    const t1 = performance.now();
-    const report = analyzeSkpModel(model, {
-      byteLength: typeof byteLength === 'number' && byteLength > 0 ? byteLength : bytes.byteLength,
-      timings: { ...state.report.timings, parseMs: Math.round(t1 - t0) },
-      triangles: state.report.counts.triangles,
-      boundsSize: state.report.file.boundsSize,
-    });
-    setState((prev) => (
-      prev.phase === 'ready' && prev.glb === state.glb ? { ...prev, report } : prev
+    const normalizedLength = typeof byteLength === 'number' && byteLength > 0 ? byteLength : bytes.byteLength;
+    const applyReport = (report) => setState((prev) => (
+      prev.phase === 'ready' && prev.glb === snapshot.glb ? { ...prev, report } : prev
     ));
+    analysisAbortRef.current?.abort();
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    analysisAbortRef.current = controller;
+    const runInline = () => {
+      applyReport(analyzeSkpOnMainThread(input, normalizedLength, snapshot.report));
+    };
+    return skpWorkerRequest(
+      {
+        id: (skpWorkerRequestSeq += 1),
+        type: 'analyze',
+        bytes: input,
+        byteLength: normalizedLength,
+        timings: snapshot.report.timings,
+        triangles: snapshot.report.counts.triangles,
+        boundsSize: snapshot.report.file.boundsSize,
+      },
+      { signal: controller?.signal },
+    ).then((message) => {
+      applyReport(message.report);
+    }).catch((err) => {
+      if (err?.code === 'skp-cancelled') return;
+      if (err?.code === 'skp-worker-unavailable') {
+        runInline();
+        return;
+      }
+      throw err;
+    }).finally(() => {
+      if (analysisAbortRef.current === controller) analysisAbortRef.current = null;
+    });
   };
 
   const retry = () => {
@@ -1620,11 +2336,14 @@ function parseHostFileAddress(address) {
 
 const READ_PAGE_BYTES = 2 * 1024 * 1024;
 const MIN_READ_PAGE_BYTES = 64 * 1024;
-// OpenSKP builds the entire parsed model in renderer memory. Very large models
-// can exhaust the Electron renderer heap and kill the whole window (an
-// uncatchable failure), so refuse obviously unsafe files with a clear message
-// instead. 64 MB is known to work in this viewer; 87 MB is the test ceiling.
-const MAX_INLINE_SKP_BYTES = 100 * 1024 * 1024;
+// OpenSKP builds the entire parsed model in memory. Very large models can
+// exhaust the Electron renderer heap and kill the whole window (an uncatchable
+// failure), so refuse obviously unsafe files with a clear message instead.
+// Parsing/building now run in the same-origin Web Worker, which keeps that
+// memory out of the UI thread and lets the sidebar stay responsive while a
+// 100+ MB model is prepared. 128 MiB covers the 102 MB real model exercised in
+// testing while retaining a bound against run-away inputs.
+const MAX_INLINE_SKP_BYTES = 128 * 1024 * 1024;
 
 function isByteCapError(error) {
   if (!error) return false;
@@ -1812,9 +2531,33 @@ async function readWorkspaceModelFile(ctx, path, scope, signal, onProgress, opti
 async function loadSkpForBetterSidebar(ctx, path, scope, signal) {
   try {
     const kind = /\.hew(?:$|[?#])/i.test(String(path || '')) ? 'hew' : 'skp';
+    if (kind === 'skp') {
+      const workspaceFiles = ctx && ctx.remote ? ctx.remote.workspaceFiles : null;
+      const sessionId = scope ? scope.sessionId : undefined;
+      if (!workspaceFiles || typeof workspaceFiles.readBytes !== 'function') throw new Error('workspaceFiles.readBytes 不可用');
+      if (!sessionId) throw new Error('无法确定当前会话，无法从工作区读取模型文件。');
+      const resolved = resolveViewerPath(scope ? scope.cwd : undefined, path);
+      // better-sidebar awaits load() before it mounts the viewer. Resolve the
+      // host path with a one-byte window and let the viewer stream the prepared
+      // preview later; reading a multi-hundred-MB SKP into customData here
+      // would block the renderer and runs into the inline byte cap.
+      const first = await readModelWindow(workspaceFiles, sessionId, resolved, { offset: 0, length: 1 }, signal);
+      const absolutePath = (typeof first.absolutePath === 'string' && first.absolutePath)
+        ? first.absolutePath
+        : (isAbsoluteViewerPath(resolved) ? resolved : null);
+      if (!absolutePath) throw new Error('无法确定这个文件的绝对路径，后台快速预览未能启动。');
+      return {
+        ok: true,
+        kind,
+        preview: true,
+        absolutePath,
+        total: typeof first.bytes === 'number' && first.bytes > 0 ? first.bytes : undefined,
+        version: typeof first.version === 'string' ? first.version : '',
+      };
+    }
     const file = await readWorkspaceModelFile(
       ctx, path, scope, signal, undefined,
-      kind === 'skp' ? { limitBytes: MAX_INLINE_SKP_BYTES } : {},
+      {},
     );
     return { ok: true, kind, ...file };
   } catch (error) {
@@ -1934,6 +2677,287 @@ function HewBytesDocument({ bytes, fileName, t, onRetry, readError = null, embed
   );
 }
 
+function previewCancelledError() {
+  const error = new Error('SKP preview request cancelled.');
+  error.code = 'skp-cancelled';
+  return error;
+}
+
+function waitForPreviewPoll(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) { reject(previewCancelledError()); return; }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener?.('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(previewCancelledError());
+    };
+    signal?.addEventListener?.('abort', onAbort, { once: true });
+  });
+}
+
+async function hostPreviewResponseJson(response) {
+  let data = null;
+  try {
+    const text = await response.text();
+    if (text) data = JSON.parse(text);
+  } catch { /* non-JSON host response */ }
+  if (!response.ok) {
+    const error = new Error((data && data.message) || `后台预览服务返回 HTTP ${response.status}`);
+    if (response.status === 404 || response.status === 405 || response.status === 501) error.code = 'skp-host-preview-unavailable';
+    else error.code = (data && data.code) || 'skp-preview-http';
+    throw error;
+  }
+  if (!data || typeof data !== 'object') {
+    const error = new Error('后台预览服务返回了无效响应。');
+    error.code = 'skp-preview-http';
+    throw error;
+  }
+  return data;
+}
+
+async function hostPreviewJson(url, init, signal) {
+  let response;
+  try {
+    response = await fetch(url, { ...init, signal, cache: 'no-store' });
+  } catch (error) {
+    if (signal?.aborted) throw previewCancelledError();
+    const unavailable = new Error(`无法连接后台快速预览服务：${viewerErrorText(error)}`);
+    unavailable.code = 'skp-host-preview-unavailable';
+    throw unavailable;
+  }
+  return hostPreviewResponseJson(response);
+}
+
+/** Ask the DSH host to prepare (or reuse) an instanced proxy GLB for one SKP. */
+async function prepareHostSkpPreview(path, signal, onStatus) {
+  let status = await hostPreviewJson(`${SKP_PREVIEW_API}/prepare`, {
+    method: 'POST',
+    headers: { ...SKP_PREVIEW_HEADERS, 'content-type': 'application/json' },
+    body: JSON.stringify({ path }),
+  }, signal);
+  if (status.ok === false) throw new Error(status.error || status.message || '后台快速预览准备失败。');
+  if (typeof onStatus === 'function') onStatus(status);
+  while (status.state === 'queued' || status.state === 'running') {
+    await waitForPreviewPoll(280, signal);
+    const query = `?path=${encodeURIComponent(path)}`;
+    status = await hostPreviewJson(`${SKP_PREVIEW_API}/status${query}`, { headers: SKP_PREVIEW_HEADERS }, signal);
+    if (status.ok === false) throw new Error(status.error || status.message || '无法查询后台快速预览状态。');
+    if (typeof onStatus === 'function') onStatus(status);
+  }
+  if (status.state === 'ready' && status.meta) return status;
+  const error = new Error(status.error || `后台快速预览未就绪（${String(status.state || 'unknown')}）。`);
+  error.code = status.state === 'error' ? 'skp-preview-failed' : 'skp-preview-http';
+  throw error;
+}
+
+/** Fetch the small cached derivative over the same-origin host route. */
+async function fetchHostSkpPreviewFile(key, signal) {
+  if (typeof key !== 'string' || !/^[a-f0-9]{64}$/.test(key)) throw new Error('后台返回了无效的预览缓存标识。');
+  const url = `${SKP_PREVIEW_FILE_API}?key=${encodeURIComponent(key)}`;
+  let response;
+  try {
+    response = await fetch(url, { headers: SKP_PREVIEW_HEADERS, signal });
+  } catch (error) {
+    if (signal?.aborted) throw previewCancelledError();
+    throw new Error(`读取快速预览缓存失败：${viewerErrorText(error)}`);
+  }
+  if (!response.ok) {
+    let message = '';
+    try { const data = await response.json(); message = data && data.message ? data.message : ''; } catch { /* ignore */ }
+    throw new Error(message || `读取快速预览缓存失败（HTTP ${response.status}）。`);
+  }
+  return response.arrayBuffer();
+}
+
+function FastPreviewStatus({ t, fileName, stage = 'starting', ratio = 0, elapsedMs = 0, error = null, onRetry = null }) {
+  const failed = typeof error === 'string' && error.length > 0;
+  const stageKey = stage === 'fetching' ? 'preview.fetching' : `preview.stage.${stage}`;
+  const translated = t(stageKey);
+  const stageLabel = translated === stageKey ? t('preview.stage.starting') : translated;
+  const percent = Math.max(0, Math.min(100, Math.round((Number(ratio) || 0) * 100)));
+  const elapsed = elapsedMs > 0 ? ` · ${(elapsedMs / 1000).toFixed(0)}s` : '';
+  return (
+    <div className="skp-root" data-dsh-su-studio="true">
+      <style>{CSS}</style>
+      {!failed && (
+        <div className="skp-state" role="status" aria-live="polite">
+          <div className="skp-spinner" aria-hidden="true" />
+          <div className="skp-state-title">{stage === 'fetching' ? t('preview.fetching') : t('preview.preparing')}</div>
+          <div className="skp-state-sub">{fileName} — {stageLabel}{elapsed}</div>
+          <div
+            className="skp-progress-track"
+            role="progressbar"
+            aria-label={stageLabel}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={percent}
+          >
+            <div className="skp-progress-fill" style={{ width: `${Math.max(2, percent)}%` }} />
+          </div>
+          <div className="skp-progress-note">{t('preview.percent', { percent })}</div>
+          <div className="skp-progress-note">{t('preview.note')}</div>
+        </div>
+      )}
+      {failed && (
+        <div className="skp-state" role="alert">
+          <div className="skp-state-icon" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 3 2.8 19.2h18.4L12 3Z" />
+              <path d="M12 9.2v4.6" />
+              <circle cx="12" cy="16.5" r="0.6" fill="currentColor" stroke="none" />
+            </svg>
+          </div>
+          <div className="skp-state-title">{t('preview.errorTitle')}</div>
+          <div className="skp-state-sub">{fileName} — {error}</div>
+          {typeof onRetry === 'function' && (
+            <div className="skp-state-actions">
+              <button type="button" className="skp-btn" onClick={onRetry}>{t('error.retry')}</button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * DSH renderer document body for .skp. The host reads the original file on
+ * disk with a large-heap Node helper and returns a compact cached GLB. Only
+ * for hosts without that helper (or small files whose helper failed) do we
+ * fall back to the older bounded workspaceFiles read + browser Worker path.
+ */
+function RemoteSkpDocument({ props, t, fileName }) {
+  const request = props.content && props.content.kind === 'renderer' ? props.content : null;
+  const tabInfo = typeof props.useTabInfo === 'function' ? props.useTabInfo() : null;
+  const liveSignal = tabInfo && tabInfo.tab ? tabInfo.tab.signal : undefined;
+  const revision = request ? request.revision : null;
+  const [attempt, setAttempt] = useState(0);
+  const [state, setState] = useState({ phase: 'preparing', stage: 'starting', ratio: 0, elapsedMs: 0 });
+
+  useEffect(() => {
+    if (!request) {
+      setState({ phase: 'error', message: '当前文件预览没有提供可读取的文件内容。' });
+      return undefined;
+    }
+    const parsed = parseHostFileAddress(props.resourceAddress);
+    if (!parsed) {
+      try { request.failed(); } catch { /* ignore */ }
+      setState({ phase: 'error', message: `无法从预览地址确定会话与文件路径：${String(props.resourceAddress || '（空）')}` });
+      return undefined;
+    }
+    const controller = new AbortController();
+    let signal = controller.signal;
+    if (liveSignal) {
+      try { signal = AbortSignal.any([controller.signal, liveSignal]); } catch { /* fall back to our own controller */ }
+    }
+    let active = true;
+    setState({ phase: 'preparing', stage: 'starting', ratio: 0, elapsedMs: 0 });
+
+    const fail = (error) => {
+      if (!active || error?.code === 'skp-cancelled' || signal.aborted) return;
+      active = false;
+      try { request.failed(); } catch { /* ignore */ }
+      setState({ phase: 'error', message: viewerErrorText(error) });
+    };
+
+    const loadLegacy = (knownTotal) => {
+      setState({ phase: 'legacy-reading', loaded: 0, total: knownTotal });
+      readWorkspaceModelFile(
+        hostCtx, parsed.path, { sessionId: parsed.sessionId }, signal,
+        (progress) => { if (active) setState({ phase: 'legacy-reading', loaded: progress.loaded, total: progress.total }); },
+        { limitBytes: MAX_INLINE_SKP_BYTES },
+      ).then((file) => {
+        if (!active || signal.aborted) return;
+        try { request.loaded(file.version || ''); } catch (error) { console.warn('[su-studio] document loaded callback failed:', error); }
+        setState({ phase: 'legacy-ready', file });
+      }).catch(fail);
+    };
+
+    (async () => {
+      try {
+        const workspaceFiles = hostCtx && hostCtx.remote ? hostCtx.remote.workspaceFiles : null;
+        if (!workspaceFiles || typeof workspaceFiles.readBytes !== 'function') throw new Error('workspaceFiles.readBytes 不可用');
+        // Resolve the session-scoped address to the absolute host path using a
+        // tiny window, without transferring the model into the renderer.
+        const first = await readModelWindow(workspaceFiles, parsed.sessionId, parsed.path, { offset: 0, length: 1 }, signal);
+        const total = typeof first.bytes === 'number' && first.bytes > 0 ? first.bytes : undefined;
+        const absolutePath = (typeof first.absolutePath === 'string' && first.absolutePath)
+          ? first.absolutePath
+          : (isAbsoluteViewerPath(parsed.path) ? parsed.path : null);
+        if (!absolutePath) {
+          if (total === undefined || total <= MAX_INLINE_SKP_BYTES) { loadLegacy(total); return; }
+          throw new Error('无法确定这个文件的绝对路径，后台快速预览未能启动。');
+        }
+        let status;
+        try {
+          status = await prepareHostSkpPreview(absolutePath, signal, (next) => {
+            if (!active) return;
+            setState({
+              phase: next.state === 'ready' ? 'fetching' : 'preparing',
+              stage: next.stage || next.state || 'starting',
+              ratio: next.ratio || 0,
+              elapsedMs: next.elapsedMs || 0,
+            });
+          });
+        } catch (error) {
+          if (error?.code === 'skp-cancelled') throw error;
+          if (error?.code === 'skp-host-preview-unavailable' || error?.code === 'skp-preview-failed' || error?.code === 'skp-preview-http') {
+            if (total !== undefined && total > MAX_INLINE_SKP_BYTES) {
+              const message = error.code === 'skp-host-preview-unavailable'
+                ? '后台快速预览服务不可用。请重新启用 dsh-su-studio 插件后再试；文件保持只读。'
+                : `后台快速预览生成失败：${error.message} 文件保持只读，未被修改。`;
+              throw new Error(message);
+            }
+            if (active) loadLegacy(total);
+            return;
+          }
+          throw error;
+        }
+        if (!active || signal.aborted) return;
+        setState({ phase: 'fetching', stage: 'fetching', ratio: 1, elapsedMs: status.elapsedMs || 0 });
+        const glb = await fetchHostSkpPreviewFile(status.key, signal);
+        if (!active || signal.aborted) return;
+        try { request.loaded(String(status.meta.previewBytes || '')); } catch (error) { console.warn('[su-studio] document loaded callback failed:', error); }
+        setState({ phase: 'proxy', meta: status.meta, glb });
+      } catch (error) {
+        fail(error);
+      }
+    })();
+
+    return () => { active = false; controller.abort(); };
+  }, [revision, props.resourceAddress, liveSignal, attempt]);
+
+  const retry = () => {
+    if (request && typeof request.reload === 'function') {
+      try { request.reload(); return; } catch { /* fall through to a local retry */ }
+    }
+    setAttempt((n) => n + 1);
+  };
+
+  if (state.phase === 'preparing' || state.phase === 'fetching') {
+    return <FastPreviewStatus t={t} fileName={fileName} stage={state.stage} ratio={state.ratio} elapsedMs={state.elapsedMs} />;
+  }
+  if (state.phase === 'error') {
+    return <FastPreviewStatus t={t} fileName={fileName} error={state.message} onRetry={retry} />;
+  }
+  if (state.phase === 'legacy-reading') {
+    return <ReaderStatus t={t} fileName={fileName} progress={{ loaded: state.loaded, total: state.total }} />;
+  }
+  if (state.phase === 'legacy-ready') {
+    const file = state.file;
+    return <SkpBytesDocument bytes={file.bytes} byteLength={file.byteLength} fileName={fileName} t={t} onRetry={retry} />;
+  }
+  return (
+    <div className="skp-root" data-dsh-su-studio="true">
+      <style>{CSS}</style>
+      <HostSkpPreviewView meta={state.meta} glb={state.glb} fileName={fileName} t={t} />
+    </div>
+  );
+}
+
 /**
  * Body for DSH's renderer document preview. DSH calls `loaded()` only after
  * the body has everything it needs, so a large file no longer goes through the
@@ -2016,7 +3040,7 @@ export function SkpDocumentBody(props) {
   const t = useTranslator(props.t);
   const fileName = useMemo(() => fileNameFromAddress(props.resourceAddress || 'model.skp'), [props.resourceAddress]);
   if (props.content && props.content.kind === 'renderer') {
-    return <RemoteModelDocument props={props} kind="skp" t={t} fileName={fileName} />;
+    return <RemoteSkpDocument props={props} t={t} fileName={fileName} />;
   }
   const bytes = props.content && props.content.kind === 'bytes' ? props.content.data : null;
   return (
@@ -2036,9 +3060,64 @@ export function HewDocumentBody(props) {
 }
 
 /**
+ * better-sidebar's viewer body. `load()` has already resolved the absolute
+ * host path; this component asks the background service for the cached
+ * lightweight preview and only downloads that GLB into the renderer.
+ */
+function HostSkpFilePreview({ absolutePath, fileName, t, onRetry }) {
+  const [attempt, setAttempt] = useState(0);
+  const [state, setState] = useState({ phase: 'preparing', stage: 'starting', ratio: 0, elapsedMs: 0 });
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+    setState({ phase: 'preparing', stage: 'starting', ratio: 0, elapsedMs: 0 });
+    (async () => {
+      try {
+        const status = await prepareHostSkpPreview(absolutePath, controller.signal, (next) => {
+          if (!active) return;
+          setState({
+            phase: next.state === 'ready' ? 'fetching' : 'preparing',
+            stage: next.stage || next.state || 'starting',
+            ratio: next.ratio || 0,
+            elapsedMs: next.elapsedMs || 0,
+          });
+        });
+        if (!active || controller.signal.aborted) return;
+        setState({ phase: 'fetching', stage: 'fetching', ratio: 1, elapsedMs: status.elapsedMs || 0 });
+        const glb = await fetchHostSkpPreviewFile(status.key, controller.signal);
+        if (!active || controller.signal.aborted) return;
+        setState({ phase: 'proxy', meta: status.meta, glb });
+      } catch (error) {
+        if (!active || controller.signal.aborted) return;
+        setState({ phase: 'error', message: viewerErrorText(error) });
+      }
+    })();
+    return () => { active = false; controller.abort(); };
+  }, [absolutePath, attempt]);
+  const retry = () => {
+    setAttempt((n) => n + 1);
+    if (typeof onRetry === 'function') {
+      try { onRetry(); } catch { /* the local retry still reloads the preview */ }
+    }
+  };
+  if (state.phase === 'preparing' || state.phase === 'fetching') {
+    return <FastPreviewStatus t={t} fileName={fileName} stage={state.stage} ratio={state.ratio} elapsedMs={state.elapsedMs} />;
+  }
+  if (state.phase === 'error') {
+    return <FastPreviewStatus t={t} fileName={fileName} error={state.message} onRetry={retry} />;
+  }
+  return (
+    <div className="skp-root" data-dsh-su-studio="true">
+      <style>{CSS}</style>
+      <HostSkpPreviewView meta={state.meta} glb={state.glb} fileName={fileName} t={t} />
+    </div>
+  );
+}
+
+/**
  * File-viewer component for better-sidebar's `registerFileViewer` extension
- * point. It receives the bytes returned by load() in props.customData and
- * renders .skp with OpenSKP + three.js, or .hew with the official Hew viewer.
+ * point. SKP uses the host-prepared preview resolved by load(); Hew keeps the
+ * inline bytes path because it has its own viewer.
  */
 export function SkpFileViewerBody(props) {
   const rawT = useMemo(() => {
@@ -2061,6 +3140,9 @@ export function SkpFileViewerBody(props) {
       : <SkpBytesDocument {...common} bytes={null} />;
   }
   const data = props.customData;
+  if (!isHew && data.ok === true && data.preview === true && typeof data.absolutePath === 'string') {
+    return <HostSkpFilePreview absolutePath={data.absolutePath} fileName={fileName} t={t} onRetry={props.onReload} />;
+  }
   if (data.ok !== true) {
     return isHew
       ? <HewBytesDocument {...common} bytes={null} readError={data.error || '读取失败'} />
@@ -2124,6 +3206,25 @@ export function apply(ctx) {
     locale: NS,
   }, HewPanel)), 'dsh-su-studio: Hew panel body');
 
+  // Full Hew Web editor: its own loopback origin avoids rewriting the web
+  // build's root-absolute URLs and keeps its service worker off DSH's origin.
+  ctx.effect(() => ctx.sidebarRightTabs.register({
+    id: HEW_WEB_TAB_ID,
+    kind: HEW_WEB_KIND,
+    title: () => ctx.locale.bind(NS)('hew.web.title'),
+    guide: [{
+      id: `${ID}:hew-web`,
+      order: 59,
+      title: () => ctx.locale.bind(NS)('hew.web.title'),
+      description: () => ctx.locale.bind(NS)('hew.web.guide'),
+    }],
+  }), 'dsh-su-studio: Hew web tab type');
+  ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
+    name: 'sidebar.right.pane.tab',
+    key: HEW_WEB_TAB_ID,
+    locale: NS,
+  }, HewWebPanel)), 'dsh-su-studio: Hew web panel body');
+
   // Optional integration: when dsh-better-sidebar is installed, claim .skp and
   // .hew in its file tree so its editor does not fall through to the text viewer.
   // ctx.inject waits for the optional service and tears the seat down if the
@@ -2140,7 +3241,10 @@ export function apply(ctx) {
         exts: ['skp', 'hew'],
         priority: 100,
         fetchStrategy: 'custom',
-        load: (path, scope, signal) => loadSkpForBetterSidebar(injected, path, scope, signal),
+        // The optional-seat callback receives a scoped context for
+        // betterSidebar, not the plugin's remote file service. Use the outer
+        // context (as the inline loader did) to resolve the host path.
+        load: (path, scope, signal) => loadSkpForBetterSidebar(ctx, path, scope, signal),
         component: SkpFileViewerBody,
       });
     });

@@ -55,7 +55,9 @@ function makeContext(readBytes) {
     inject(names, cb) {
       calls.inject.push(names);
       const injected = {
-        remote: ctx.remote,
+        // Cordis's optional-seat callback only guarantees the injected
+        // betterSidebar service here; file reads must use the plugin's
+        // outer context, not assume `remote` was re-exported on this object.
         get(name) {
           if (name !== 'betterSidebar') return undefined;
           return {
@@ -94,6 +96,10 @@ test('built client bundle registers native .skp/.hew previews and optional bette
   assert.ok(calls.locale[0].dicts.zh['viewer.title']);
   assert.ok(calls.locale[0].dicts.zh['hew.title']);
   assert.ok(calls.locale[0].dicts.en['hew.title']);
+  assert.equal(calls.locale[0].dicts.zh['hew.web.title'], 'Hew 网页版');
+  assert.equal(calls.locale[0].dicts.en['hew.web.title'], 'Hew Web');
+  assert.ok(calls.locale[0].dicts.zh['hew.web.guide']);
+  assert.ok(calls.locale[0].dicts.en['hew.web.guide']);
   assert.equal(calls.preview.length, 2);
   const [preview, hewPreview] = calls.preview;
   assert.equal(preview.id, 'dsh-su-studio');
@@ -114,8 +120,8 @@ test('built client bundle registers native .skp/.hew previews and optional bette
   assert.equal(hewPreview.priority, 'extension');
   assert.equal(typeof hewPreview.title, 'function');
   assert.equal(hewPreview.title(), 'hew.viewer.title');
-  assert.deepEqual(calls.slotInject, ['sidebar.right.tab.document', 'sidebar.right.tab.document', 'sidebar.right.pane.tab']);
-  assert.equal(calls.slotRegister.length, 3);
+  assert.deepEqual(calls.slotInject, ['sidebar.right.tab.document', 'sidebar.right.tab.document', 'sidebar.right.pane.tab', 'sidebar.right.pane.tab']);
+  assert.equal(calls.slotRegister.length, 4);
   assert.equal(calls.slotRegister[0].opts.name, 'sidebar.right.tab.document');
   assert.equal(calls.slotRegister[0].opts.key, 'dsh-su-studio');
   assert.equal(calls.slotRegister[0].component, exports.SkpDocumentBody);
@@ -127,9 +133,13 @@ test('built client bundle registers native .skp/.hew previews and optional bette
   assert.equal(calls.slotRegister[2].opts.key, 'dsh-su-studio:hew');
   assert.equal(calls.slotRegister[2].opts.locale, 'dshSuStudio');
   assert.equal(typeof calls.slotRegister[2].component, 'function');
+  assert.equal(calls.slotRegister[3].opts.name, 'sidebar.right.pane.tab');
+  assert.equal(calls.slotRegister[3].opts.key, 'dsh-su-studio:hew-web');
+  assert.equal(calls.slotRegister[3].opts.locale, 'dshSuStudio');
+  assert.equal(calls.slotRegister[3].component, exports.HewWebPanel);
 
   // Hew integration: a right-sidebar tab type backed by a pane body slot.
-  assert.equal(calls.hewTabs.length, 1);
+  assert.equal(calls.hewTabs.length, 2);
   const hewTab = calls.hewTabs[0];
   assert.equal(hewTab.id, 'dsh-su-studio:hew');
   assert.equal(hewTab.kind, 'skp-hew');
@@ -138,6 +148,19 @@ test('built client bundle registers native .skp/.hew previews and optional bette
   assert.equal(hewTab.guide[0].id, 'dsh-su-studio:hew');
   assert.equal(hewTab.guide[0].title(), 'hew.title');
   assert.equal(hewTab.guide[0].description(), 'hew.guide');
+
+  // Hew Web editor: a separate tab and pane body, independent from the
+  // desktop launcher/integration tab above.
+  const hewWebTab = calls.hewTabs[1];
+  assert.equal(hewWebTab.id, 'dsh-su-studio:hew-web');
+  assert.equal(hewWebTab.kind, 'skp-hew-web');
+  assert.equal(hewWebTab.title(), 'hew.web.title');
+  assert.equal(hewWebTab.guide.length, 1);
+  assert.equal(hewWebTab.guide[0].id, 'dsh-su-studio:hew-web');
+  assert.equal(hewWebTab.guide[0].title(), 'hew.web.title');
+  assert.equal(hewWebTab.guide[0].description(), 'hew.web.guide');
+  assert.equal(typeof exports.HewWebPanel, 'function');
+  assert.notEqual(calls.slotRegister[3].component, calls.slotRegister[2].component);
 
   // better-sidebar claims .skp/.hew with a custom loader that reads through the
   // public DSH workspaceFiles Remote, not better-sidebar's private transport.
@@ -153,22 +176,23 @@ test('built client bundle registers native .skp/.hew previews and optional bette
 
   const data = await viewer.load('model.skp', { sessionId: 'session-1', cwd: 'C:\\work' }, undefined);
   assert.equal(data.ok, true);
-  assert.equal(data.byteLength, 4);
+  assert.equal(data.preview, true);
+  assert.equal(data.total, 4);
   assert.equal(data.absolutePath, 'C:\\work\\model.skp');
-  assert.deepEqual(Array.from(data.bytes), [80, 75, 3, 4]);
+  assert.equal(data.bytes, undefined);
   assert.equal(calls.readBytes.length, 1);
   assert.equal(calls.readBytes[0][0], 'session-1');
   assert.equal(calls.readBytes[0][1], 'C:\\work\\model.skp');
-  assert.equal(JSON.stringify(calls.readBytes[0][2]), JSON.stringify({ range: { offset: 0, length: 2 * 1024 * 1024 } }));
+  assert.equal(JSON.stringify(calls.readBytes[0][2]), JSON.stringify({ range: { offset: 0, length: 1 } }));
   assert.equal(data.kind, 'skp');
 });
 
-test('better-sidebar loader resolves paths, reads bounded windows, shrinks on the host cap, and surfaces failures', async () => {
+test('better-sidebar resolves SKP host preview paths and keeps bounded, shrinking reads for Hew', async () => {
   const exports = loadClient();
   const all = new Uint8Array(300000);
   for (let i = 0; i < all.length; i++) all[i] = i % 251;
   const WINDOW_CAP = 128 * 1024;
-  let impl = async (_sessionId, _path, options) => {
+  const pagedRead = async (_sessionId, _path, options) => {
     assert.ok(options && options.range && typeof options.range.length === 'number', 'never asks for an unbounded read');
     if (options.range.length > WINDOW_CAP) {
       // Same shape as the host's RemoteError, including a message-only error.
@@ -178,27 +202,23 @@ test('better-sidebar loader resolves paths, reads bounded windows, shrinks on th
     const data = all.slice(offset, offset + length);
     return { ok: true, value: { data, bytes: all.length, eof: offset + data.byteLength >= all.length, absolutePath: 'C:\\w\\a.skp', version: 'v1' } };
   };
+  let impl = pagedRead;
   const { ctx, calls } = makeContext((...args) => impl(...args));
   exports.apply(ctx);
   const viewer = calls.viewers[0];
 
   const paged = await viewer.load('sub/../a.skp', { sessionId: 's1', cwd: 'C:\\w' });
   assert.equal(paged.ok, true);
-  assert.equal(paged.byteLength, all.length);
-  assert.equal(paged.bytes.byteLength, all.length);
-  assert.equal(Buffer.compare(Buffer.from(paged.bytes), Buffer.from(all)), 0);
+  assert.equal(paged.preview, true);
+  assert.equal(paged.total, all.length);
+  assert.equal(paged.bytes, undefined);
   assert.equal(paged.version, 'v1');
   assert.equal(paged.kind, 'skp');
   assert.ok(calls.readBytes.every((call) => call[1] === 'C:\\w\\a.skp'));
-  // 2 MiB -> 1 MiB -> 512 KiB -> 256 KiB are rejected by this mock host; the
-  // reader halves to 128 KiB and then pages the whole file in that window.
   const ranges = calls.readBytes.map((call) => call[2].range);
-  assert.deepEqual(Array.from(ranges.slice(0, 5), (r) => r.length), [2 * 1024 * 1024, 1024 * 1024, 512 * 1024, 256 * 1024, 128 * 1024]);
-  assert.deepEqual(Array.from(ranges.slice(4), (r) => r.offset), [0, 128 * 1024, 256 * 1024]);
-  assert.ok(ranges.slice(4).every((r) => r.length <= WINDOW_CAP));
+  assert.equal(JSON.stringify(ranges), JSON.stringify([{ offset: 0, length: 1 }]));
 
-  // A second load starts again at the default 2 MiB window, and absolute
-  // paths are not resolved against the cwd.
+  // Absolute paths are not resolved against the cwd.
   impl = async (_sessionId, _path, options) => ({
     ok: true,
     value: { data: Uint8Array.of(7), bytes: 1, eof: true, absolutePath: 'D:\\other\\x.skp' },
@@ -207,34 +227,40 @@ test('better-sidebar loader resolves paths, reads bounded windows, shrinks on th
   assert.equal(absolute.ok, true);
   assert.equal(calls.readBytes[calls.readBytes.length - 1][1], 'D:\\other\\x.skp');
 
-  // .hew uses the same bounded reader, tagged for the Hew viewer, without the
-  // SKP-only memory ceiling.
-  impl = async (_sessionId, path, options) => ({
-    ok: true,
-    value: { data: Uint8Array.of(1, 2, 3), bytes: 3, eof: true, absolutePath: path, version: 'v2' },
-  });
+  // .hew still uses the bounded inline reader because it has its own viewer.
+  // 2 MiB -> 1 MiB -> 512 KiB -> 256 KiB are rejected by this mock host; the
+  // reader halves to 128 KiB and then pages the whole file in that window.
+  impl = pagedRead;
+  const hewStart = calls.readBytes.length;
   const hew = await viewer.load('models/cottage.hew', { sessionId: 's1', cwd: 'C:\\w' });
   assert.equal(hew.ok, true);
   assert.equal(hew.kind, 'hew');
-  assert.deepEqual(Array.from(hew.bytes), [1, 2, 3]);
+  assert.equal(hew.byteLength, all.length);
+  assert.equal(Buffer.compare(Buffer.from(hew.bytes), Buffer.from(all)), 0);
   assert.equal(calls.readBytes[calls.readBytes.length - 1][1], 'C:\\w\\models\\cottage.hew');
+  const hewRanges = calls.readBytes.slice(hewStart).map((call) => call[2].range);
+  assert.deepEqual(Array.from(hewRanges.slice(0, 5), (r) => r.length), [2 * 1024 * 1024, 1024 * 1024, 512 * 1024, 256 * 1024, 128 * 1024]);
+  assert.deepEqual(Array.from(hewRanges.slice(4), (r) => r.offset), [0, 128 * 1024, 256 * 1024]);
+  assert.ok(hewRanges.slice(4).every((r) => r.length <= WINDOW_CAP));
 
-  impl = async () => ({ ok: true, value: { data: new Uint8Array(4), bytes: 100 * 1024 * 1024 + 1, eof: false, version: 'v1' } });
-  const tooBig = await viewer.load('huge.skp', { sessionId: 's1', cwd: 'C:\\w' });
-  assert.equal(tooBig.ok, false);
-  assert.match(tooBig.error, /安全上限/);
-  assert.match(tooBig.error, /100 MB/);
+  // A large SKP is expected to be streamed from the host preview; the old
+  // renderer-side inline cap must not reject it at load() time.
+  impl = async () => ({ ok: true, value: { data: new Uint8Array(4), bytes: 128 * 1024 * 1024 + 1, eof: false, version: 'v1' } });
+  const largeSkp = await viewer.load('huge.skp', { sessionId: 's1', cwd: 'C:\\w' });
+  assert.equal(largeSkp.ok, true);
+  assert.equal(largeSkp.preview, true);
+  assert.equal(largeSkp.total, 128 * 1024 * 1024 + 1);
 
   impl = async () => ({ ok: false, error: { message: '文件太大' } });
   const failed = await viewer.load('a.skp', { sessionId: 's1', cwd: 'C:\\w' });
   assert.equal(JSON.stringify(failed), JSON.stringify({ ok: false, error: '文件太大' }));
 
   impl = async () => { throw new Error('网络断开'); };
-  const thrown = await viewer.load('a.skp', { sessionId: 's1', cwd: 'C:\\w' });
+  const thrown = await viewer.load('a.hew', { sessionId: 's1', cwd: 'C:\\w' });
   assert.equal(JSON.stringify(thrown), JSON.stringify({ ok: false, error: '网络断开' }));
 
   impl = async () => ({ ok: true, value: { data: new Uint8Array(0), bytes: 10, eof: false } });
-  const truncated = await viewer.load('a.skp', { sessionId: 's1', cwd: 'C:\\w' });
+  const truncated = await viewer.load('a.hew', { sessionId: 's1', cwd: 'C:\\w' });
   assert.equal(truncated.ok, false);
   assert.match(truncated.error, /文件读取不完整.*0 字节/);
 
@@ -244,12 +270,12 @@ test('better-sidebar loader resolves paths, reads bounded windows, shrinks on th
     if (page === 1) return { ok: true, value: { data: Uint8Array.of(1, 2), bytes: 4, eof: false, version: 'v1', absolutePath: 'C:\\w\\a.skp' } };
     return { ok: true, value: { data: Uint8Array.of(3, 4), bytes: 4, eof: true, version: 'v2', absolutePath: 'C:\\w\\a.skp', offset: options.range.offset } };
   };
-  const changed = await viewer.load('a.skp', { sessionId: 's1', cwd: 'C:\\w' });
+  const changed = await viewer.load('a.hew', { sessionId: 's1', cwd: 'C:\\w' });
   assert.equal(changed.ok, false);
   assert.match(changed.error, /读取期间发生了变化/);
 });
 
-test('better-sidebar loader fetches remaining model windows concurrently and keeps byte order', async () => {
+test('better-sidebar Hew loader fetches remaining model windows concurrently and keeps byte order', async () => {
   const exports = loadClient();
   const PAGE = 2 * 1024 * 1024;
   const all = new Uint8Array(PAGE * 5 + 123);
@@ -269,7 +295,7 @@ test('better-sidebar loader fetches remaining model windows concurrently and kee
   };
   const { ctx, calls: recorded } = makeContext((...args) => impl(...args));
   exports.apply(ctx);
-  const result = await recorded.viewers[0].load('big.skp', { sessionId: 's1', cwd: 'C:\\w' });
+  const result = await recorded.viewers[0].load('big.hew', { sessionId: 's1', cwd: 'C:\\w' });
   assert.equal(result.ok, true);
   assert.equal(calls, 6);
   assert.ok(peak >= 2, `expected concurrent page reads, saw peak ${peak}`);

@@ -143,6 +143,13 @@ export const CSS = `
   background: color-mix(in srgb, var(--skp-panel) 76%, transparent);
   border: 1px solid var(--skp-border-soft); backdrop-filter: blur(8px);
 }
+.skp-placement-note {
+  position: absolute; left: 50%; bottom: 29px; transform: translateX(-50%); z-index: 2;
+  max-width: calc(100% - 16px); padding: 3px 9px; border-radius: 8px; text-align: center;
+  pointer-events: none; color: var(--skp-text2); font-size: 10px; line-height: 15px;
+  background: color-mix(in srgb, var(--skp-panel) 84%, transparent);
+  border: 1px solid var(--skp-border-soft); backdrop-filter: blur(8px);
+}
 
 .skp-splitter {
   flex: 0 0 7px; position: relative; z-index: 4; display: flex; align-items: center; justify-content: center;
@@ -376,6 +383,10 @@ export const CSS = `
 .hew-state-detail { max-width: 360px; font-size: 10.5px; line-height: 1.55; color: var(--skp-text3); overflow-wrap: anywhere; }
 .hew-spinner { width: 22px; height: 22px; border: 2px solid var(--skp-border); border-top-color: var(--skp-accent); border-radius: 50%; animation: skp-spin 0.8s linear infinite; }
 
+/* Full Hew Web editor (loopback iframe): occupy the whole sidebar tab. */
+.hew-web-panel { overflow: hidden; padding: 0; }
+.hew-web-frame { display: block; flex: 1 1 auto; width: 100%; height: 100%; min-height: 0; border: 0; background: #15171c; }
+
 /* Official Hew web viewer (vendor/hew/viewer): fill the available pane. */
 .hew-embed { position: relative; flex: 1 1 auto; width: 100%; height: 100%; min-height: 0; display: flex; }
 .hew-embed hew-viewer {
@@ -391,9 +402,30 @@ export const CSS = `
 }
 .hew-embed hew-viewer:not(:defined) { visibility: hidden; }
 
+/* Host-prepared lightweight SKP preview: progress and summary marker. */
+.skp-preview-badge {
+  flex: 0 0 auto; padding: 1px 6px; border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--skp-accent) 42%, transparent);
+  background: color-mix(in srgb, var(--skp-accent) 13%, transparent);
+  color: color-mix(in srgb, var(--skp-accent) 78%, var(--skp-text));
+  font-size: 10px; font-weight: 650; white-space: nowrap;
+}
+.skp-progress-track {
+  width: min(300px, 82%); height: 4px; border-radius: 999px; overflow: hidden;
+  background: color-mix(in srgb, var(--skp-text) 9%, transparent);
+}
+.skp-progress-fill {
+  height: 100%; border-radius: inherit; background: var(--skp-accent);
+  transition: width 0.24s ease;
+}
+.skp-progress-note {
+  max-width: 340px; color: var(--skp-text3); font-size: 10.5px; line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .skp-spinner, .hew-spinner { animation-duration: 1.6s; }
   .skp-twisty svg, .skp-splitter::after { transition: none; }
-  .hew-switch-thumb, .hew-progress-bar span { transition: none; }
+  .hew-switch-thumb, .hew-progress-bar span, .skp-progress-fill { transition: none; }
 }
 `;

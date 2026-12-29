@@ -42,6 +42,11 @@ const server = createServer(async (req, res) => {
       res.end(await readFile(path.join(root, 'lib', 'client.js')));
       return;
     }
+    if (url.pathname === '/dsh-su-studio/hew/skp-worker.js') {
+      res.writeHead(200, { 'content-type': types['.js'], 'cache-control': 'no-store' });
+      res.end(req.method === 'HEAD' ? undefined : await readFile(path.join(root, 'lib', 'skp-worker.js')));
+      return;
+    }
     if (url.pathname.startsWith('/dsh-su-studio/hew/viewer/')) {
       const name = url.pathname.slice('/dsh-su-studio/hew/viewer/'.length);
       const type = viewerAssets.get(name);

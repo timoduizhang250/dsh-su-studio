@@ -257,12 +257,35 @@ export function analyzeSkpScene(scene, meta = {}) {
   let maxDepth = 0;
   let storedNodes = 0;
   let treeTruncated = false;
+  let placedTriangles = 0;
+  // Instanced previews keep one copy of each definition's triangles. Count
+  // the rendered total by charging the resource's triangle count for every
+  // node that places it. Baked scenes (and older callers/tests) still fall
+  // back to their flattened glbPrimitives below.
+  const resources = Array.isArray(scene?.meshResources) ? scene.meshResources : null;
+  const trianglesByResource = new Map();
+  if (resources) {
+    for (const resource of resources) {
+      let triangles = 0;
+      for (const primitive of resource?.primitives ?? []) {
+        triangles += (primitive?.indices?.length ?? 0) / 3;
+      }
+      trianglesByResource.set(resource?.id, triangles);
+    }
+  }
+  function addNodeTriangles(node) {
+    if (resources && node?.meshResourceId) {
+      placedTriangles += trianglesByResource.get(node.meshResourceId) ?? 0;
+    }
+  }
 
   // Count every placement (and its depth) even once the display tree is full.
   function countSubtree(node, depth) {
     for (const child of node?.children ?? []) {
       placedInstances += 1;
-      if (depth + 1 > maxDepth) maxDepth = depth + 1;
+      const childDepth = depth + 1;
+      if (childDepth > maxDepth) maxDepth = childDepth;
+      addNodeTriangles(child);
       countSubtree(child, depth + 1);
     }
   }
@@ -275,6 +298,7 @@ export function analyzeSkpScene(scene, meta = {}) {
       const childDepth = depth + 1;
       placedInstances += 1;
       if (childDepth > maxDepth) maxDepth = childDepth;
+      addNodeTriangles(child);
       if (storedNodes >= MAX_TREE_NODES) {
         treeTruncated = true;
         countSubtree(child, childDepth);
@@ -308,11 +332,14 @@ export function analyzeSkpScene(scene, meta = {}) {
     }
     return out;
   }
+  addNodeTriangles(hierarchy);
   const tree = buildTree(hierarchy, 0, '');
 
   const gltfMaterials = Array.isArray(scene?.gltfMaterials) ? scene.gltfMaterials : [];
   const texturedMaterials = gltfMaterials.filter((m) => Boolean(m?.pbrMetallicRoughness?.baseColorTexture)).length;
-  const triangles = Math.round((scene?.glbPrimitives ?? []).reduce((sum, p) => sum + (p.indices?.length ?? 0) / 3, 0));
+  const triangles = resources
+    ? Math.round(placedTriangles)
+    : Math.round((scene?.glbPrimitives ?? []).reduce((sum, p) => sum + (p.indices?.length ?? 0) / 3, 0));
   return {
     quick: true,
     file: {

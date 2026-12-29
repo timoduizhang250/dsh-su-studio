@@ -40,6 +40,26 @@ web bundle from the `hew-viewer-v1.5.2.zip` release asset:
 The files are served read-only from this plugin's host route to render local `.hew`
 documents; they are not bundled into `lib/client.js` and are not modified.
 
+## Bundled Hew Web editor
+
+The `Hew 网页版` sidebar tab serves a full Hew 1.5.2 web application build from
+`vendor/hew/web/` (HTML, JavaScript and WebAssembly assets, fonts, sample `.hew`
+documents and PWA files). In this working copy the build was copied from the upstream
+Hew v1.5.2 checkout's `app/dist`, which was compiled with local Simplified Chinese
+locale changes present in that working tree; it has not been byte-compared against the
+official release archive. It is not bundled into `lib/client.js`.
+
+- Project / release / corresponding source: same Hew links as above (tag `v1.5.2`).
+- License: AGPL-3.0-only, together with the Hew Plugin API Exception where applicable.
+- Local copies: [`vendor/hew/web/LICENSE`](vendor/hew/web/LICENSE) and
+  [`vendor/hew/web/LICENSE-EXCEPTION`](vendor/hew/web/LICENSE-EXCEPTION).
+- The Web build includes third-party dependencies declared by the upstream Hew app
+  (for example React, three.js, Lingui, opentype.js, jsQR, Workbox and Material
+  Symbols) and Rust crates compiled into the WASM modules. They remain under their own
+  licenses; see the upstream `app/package.json`, `Cargo.lock` and the `v1.5.2` source
+  tree. No consolidated third-party notice for the full Web build was present in the
+  upstream working tree when this copy was made.
+
 ## Simplified Chinese overlay
 
 `src/hew-overlay-runtime.js`, `lib/hew-overlay.js`, `lib/hew-overlay-meta.json` and the
