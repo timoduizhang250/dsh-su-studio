@@ -1,6 +1,6 @@
 {
   "name": "dsh-su-studio",
-  "version": "0.8.0",
+  "version": "0.11.0",
   "license": "AGPL-3.0-only",
   "author": "timoduizhang250",
   "homepage": "https://github.com/timoduizhang250/dsh-su-studio#readme",
@@ -43,6 +43,9 @@
     "lib/hew-web-server.js",
     "lib/hew-overlay.js",
     "lib/hew-overlay-meta.json",
+    "lib/enscape-library.mjs",
+    "lib/enscape-tools.mjs",
+    "lib/enscape-skp-export.mjs",
     "vendor/hew/win-x64/hew.exe",
     "vendor/hew/win-x64/hew-cli.exe",
     "vendor/hew/win-x64/LICENSE",
@@ -82,7 +85,7 @@
   "scripts": {
     "postinstall": "node scripts/patch-openskp.mjs",
     "build": "node build.mjs",
-    "test": "node --test test/analyze.test.mjs test/preview-scene.test.mjs test/bundle.test.mjs test/skp-worker.test.mjs test/hew-host.test.mjs test/hew-web-server.test.mjs test/skp-preview-export.test.mjs test/skp-preview-service.test.mjs",
+    "test": "node --test test/analyze.test.mjs test/preview-scene.test.mjs test/bundle.test.mjs test/skp-worker.test.mjs test/hew-host.test.mjs test/hew-web-server.test.mjs test/skp-preview-export.test.mjs test/skp-preview-service.test.mjs test/enscape-library.test.mjs test/enscape-tools.test.mjs test/enscape-export.test.mjs test/enscape-skp-export.test.mjs",
     "harness:build": "esbuild test/harness.tsx --bundle --format=iife --platform=browser --target=es2022 --jsx=transform --jsx-factory=React.createElement --jsx-fragment=React.Fragment --define:process.env.NODE_ENV='\"production\"' --outfile=test/.build/harness.js --log-level=warning",
     "test:visual": "node test/visual-test.mjs"
   },

@@ -423,6 +423,53 @@ export const CSS = `
   font-variant-numeric: tabular-nums;
 }
 
+/* SU workbench settings page (left sidebar panel list → main). Keep this
+   surface light even when the surrounding app uses its dark theme. */
+.skp-root.su-settings {
+  --skp-bg: #ffffff;
+  --skp-panel: #ffffff;
+  --skp-border: #d0d5dd;
+  --skp-border-soft: #e4e7ec;
+  --skp-text: #101828;
+  --skp-text2: #475467;
+  --skp-text3: #667085;
+  --skp-accent: #2563eb;
+  --skp-hover: #f2f4f7;
+  --skp-good: #15803d;
+  --skp-warn: #b54708;
+  --skp-bad: #b42318;
+  --skp-info: #2563eb;
+  color-scheme: light;
+  background: #ffffff;
+}
+.su-settings-head { flex: 0 0 auto; padding: 20px 24px 16px; border-bottom: 1px solid var(--skp-border-soft); background: #ffffff; }
+.su-settings-head-inner { display: flex; align-items: center; gap: 12px; width: 100%; max-width: 820px; margin: 0 auto; }
+.su-settings-mark { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 38px; height: 38px; border-radius: 11px; border: 1px solid color-mix(in srgb, var(--skp-accent) 28%, transparent); background: color-mix(in srgb, var(--skp-accent) 13%, transparent); color: var(--skp-accent); }
+.su-settings-heading { flex: 1 1 auto; min-width: 0; }
+.su-settings-heading h1 { margin: 0; color: var(--skp-text); font-size: 18px; font-weight: 650; line-height: 1.3; letter-spacing: 0.01em; }
+.su-settings-heading p { margin: 3px 0 0; color: var(--skp-text2); font-size: 11.5px; line-height: 1.55; }
+.su-settings-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.su-settings-wrap { display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 820px; margin: 0 auto; padding: 20px 24px 44px; box-sizing: border-box; }
+.su-settings-card { gap: 10px; padding: 14px 16px; background: #ffffff; }
+.su-settings-card .hew-card-head h3 { font-size: 13.5px; }
+.su-settings-toggle-copy { flex: 1 1 auto; min-width: 0; }
+.su-settings-label { display: block; margin-top: 2px; color: var(--skp-text2); font-size: 11px; font-weight: 650; line-height: 1.45; }
+.su-settings-path-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.su-settings-input { flex: 1 1 280px; min-width: 0; width: 100%; box-sizing: border-box; appearance: none; border: 1px solid var(--skp-border); border-radius: 8px; padding: 8px 10px; color: var(--skp-text); background: #ffffff; font: inherit; font-size: 12px; line-height: 1.5; outline: none; }
+.su-settings-input:focus { border-color: color-mix(in srgb, var(--skp-accent) 65%, var(--skp-border)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--skp-accent) 18%, transparent); }
+.su-settings-input::placeholder { color: var(--skp-text3); }
+.su-settings-input:disabled { opacity: 0.6; }
+.su-settings-rows { padding-top: 2px; }
+.su-settings-rows .hew-row { align-items: flex-start; }
+.su-settings-rows .hew-row b { max-width: 72%; font-weight: 550; overflow-wrap: anywhere; word-break: break-word; }
+
+@media (max-width: 640px) {
+  .su-settings-head { padding: 14px 12px 12px; }
+  .su-settings-wrap { padding: 14px 12px 36px; }
+  .su-settings-heading h1 { font-size: 16px; }
+  .su-settings-head > .hew-pill { display: none; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .skp-spinner, .hew-spinner { animation-duration: 1.6s; }
   .skp-twisty svg, .skp-splitter::after { transition: none; }

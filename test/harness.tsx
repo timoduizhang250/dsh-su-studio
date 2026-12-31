@@ -14,6 +14,7 @@ const SkpDocumentBody = clientExports.SkpDocumentBody;
 const HewDocumentBody = clientExports.HewDocumentBody;
 const SkpFileViewerBody = clientExports.SkpFileViewerBody;
 const HewPanel = clientExports.HewPanel;
+const StudioSettingsPage = clientExports.StudioSettingsPage;
 
 const params = new URLSearchParams(location.search);
 const sample = params.get('sample') || 'hew';
@@ -96,6 +97,64 @@ function HewHarness() {
   return (
     <div style={{ height: '100vh', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
       <HewPanel t={t} />
+    </div>
+  );
+}
+
+function SettingsHarness() {
+  const t = (key: string, values?: Record<string, unknown>) => {
+    const template = clientExports.zh[key] ?? key;
+    return clientExports.interpolate(template, values);
+  };
+  useEffect(() => {
+    const base = {
+      ok: true,
+      platform: 'win32',
+      platformSupported: true,
+      hew: { installed: true, version: '1.5.2', running: false, processes: [] },
+      cdp: { available: false, port: 9333 },
+      overlay: { desired: true, active: false, meta: { version: '1.5.2-zh-CN.1' }, matchesHew: true },
+      update: {
+        current: '1.5.2', latest: '1.5.3', updateAvailable: true, error: null,
+        notes: 'Hew 1.5.3\n- Improved snapping on curved faces\n- Faster tessellation of large solids',
+        downloaded: null,
+      },
+      progress: null,
+      enscape: {
+        ok: true, libraryRoot: 'E:\\Enscape离线资源库', cacheDir: 'C:\\Users\\Admin\\.dsh\\enscape-proxy',
+        builtAt: '2026-12-30T08:09:25.000Z', indexed: 3095, withPreview: 3095, withBounds: 3095, withOutline: 3095,
+      },
+    };
+    window.fetch = (async (url: any, init?: any) => {
+      const target = String(url);
+      if (target.includes('/dsh-su-studio/hew/status')) return { ok: true, status: 200, json: async () => base } as any;
+      if (target.includes('/dsh-su-studio/hew/action')) {
+        let body: any = {};
+        try { body = JSON.parse(String(init?.body || '{}')); } catch {}
+        if (body.action === 'set-enscape-library') {
+          const next = String(body.path || '').trim();
+          return { ok: true, status: 200, json: async () => ({ ok: true, libraryRoot: next, message: `已保存资源库目录并重建索引（3,095 个素材）。` }) } as any;
+        }
+        return { ok: true, status: 200, json: async () => ({ ok: true }) } as any;
+      }
+      return { ok: false, status: 404, json: async () => ({}) } as any;
+    }) as typeof fetch;
+    (window as any).__HARNESS__ = { mode: 'settings' };
+    return () => {};
+  }, []);
+  return (
+    <div style={{ height: '100vh', display: 'flex', minHeight: 0, background: '#12151a' }}>
+      <aside
+        aria-label="DSH 左侧栏"
+        style={{ flex: '0 0 216px', width: 216, padding: '18px 14px', borderRight: '1px solid #343a46', color: '#e6e8ed', background: '#191d24' }}
+      >
+        <div style={{ fontWeight: 650, fontSize: 15, marginBottom: 18 }}>deepseek HARNESS</div>
+        <div style={{ padding: '8px 10px', borderRadius: 8, background: '#2a3343', marginBottom: 6 }}>SU 设置</div>
+        <div style={{ padding: '8px 10px', color: '#aeb5c1' }}>技能</div>
+      </aside>
+      <main style={{ flex: '1 1 auto', minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+        <StudioSettingsPage t={t} />
+      </main>
     </div>
   );
 }
@@ -251,4 +310,6 @@ window.addEventListener('unhandledrejection', (ev) => {
   ((window as any).__HARNESS_ERRORS__ ||= []).push(String((ev as any).reason || 'rejection'));
 });
 
-createRoot(document.getElementById('app')!).render(mode === 'hew-panel' ? <HewHarness /> : <Harness />);
+createRoot(document.getElementById('app')!).render(
+  mode === 'hew-panel' ? <HewHarness /> : mode === 'settings' ? <SettingsHarness /> : <Harness />,
+);

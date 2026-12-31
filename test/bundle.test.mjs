@@ -81,12 +81,22 @@ const completeRead = async () => ({
 
 test('built client bundle registers native .skp/.hew previews and optional better-sidebar viewer', async () => {
   const exports = loadClient();
+  const bundledCss = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8');
+  const settingsCssStart = bundledCss.indexOf('.skp-root.su-settings {');
+  const settingsCssEnd = bundledCss.indexOf('@media (max-width: 640px)', settingsCssStart);
+  assert.ok(settingsCssStart >= 0 && settingsCssEnd > settingsCssStart, 'settings styles are shipped in lib/client.js');
+  const settingsCss = bundledCss.slice(settingsCssStart, settingsCssEnd);
+  assert.match(settingsCss, /--skp-bg: #ffffff;/);
+  assert.match(settingsCss, /color-scheme: light;/);
+  assert.match(settingsCss, /\.su-settings-head \{[^}]*background: #ffffff;/);
+  assert.doesNotMatch(settingsCss, /linear-gradient/, 'the settings surface stays flat white');
   assert.equal(exports.name, 'dsh-su-studio');
   assert.deepEqual(Array.from(exports.inject), ['slots', 'locale', 'documentPreviews', 'remote', 'remote.workspaceFiles', 'sidebarRightTabs', 'sidebarRight']);
   assert.equal(typeof exports.apply, 'function');
   assert.equal(typeof exports.SkpDocumentBody, 'function');
   assert.equal(typeof exports.HewDocumentBody, 'function');
   assert.equal(typeof exports.SkpFileViewerBody, 'function');
+  assert.equal(typeof exports.StudioSettingsPage, 'function');
 
   const { ctx, calls } = makeContext(completeRead);
   exports.apply(ctx);
@@ -120,8 +130,12 @@ test('built client bundle registers native .skp/.hew previews and optional bette
   assert.equal(hewPreview.priority, 'extension');
   assert.equal(typeof hewPreview.title, 'function');
   assert.equal(hewPreview.title(), 'hew.viewer.title');
-  assert.deepEqual(calls.slotInject, ['sidebar.right.tab.document', 'sidebar.right.tab.document', 'sidebar.right.pane.tab', 'sidebar.right.pane.tab']);
-  assert.equal(calls.slotRegister.length, 4);
+  assert.deepEqual(calls.slotInject, [
+    'sidebar.right.tab.document', 'sidebar.right.tab.document',
+    'sidebar.right.pane.tab', 'sidebar.right.pane.tab',
+    'sidebar.panellist', 'main',
+  ]);
+  assert.equal(calls.slotRegister.length, 6);
   assert.equal(calls.slotRegister[0].opts.name, 'sidebar.right.tab.document');
   assert.equal(calls.slotRegister[0].opts.key, 'dsh-su-studio');
   assert.equal(calls.slotRegister[0].component, exports.SkpDocumentBody);
@@ -137,6 +151,15 @@ test('built client bundle registers native .skp/.hew previews and optional bette
   assert.equal(calls.slotRegister[3].opts.key, 'dsh-su-studio:hew-web');
   assert.equal(calls.slotRegister[3].opts.locale, 'dshSuStudio');
   assert.equal(calls.slotRegister[3].component, exports.HewWebPanel);
+  assert.equal(calls.slotRegister[4].opts.name, 'sidebar.panellist');
+  assert.equal(calls.slotRegister[4].opts.id, 'dsh-su-studio-settings');
+  assert.equal(calls.slotRegister[4].opts.order, 34);
+  assert.equal(calls.slotRegister[4].opts.label(), 'settings.nav');
+  assert.equal(typeof calls.slotRegister[4].component, 'function');
+  assert.equal(calls.slotRegister[5].opts.name, 'main');
+  assert.equal(calls.slotRegister[5].opts.key, 'dsh-su-studio-settings');
+  assert.equal(calls.slotRegister[5].opts.locale, 'dshSuStudio');
+  assert.equal(calls.slotRegister[5].component, exports.StudioSettingsPage);
 
   // Hew integration: a right-sidebar tab type backed by a pane body slot.
   assert.equal(calls.hewTabs.length, 2);

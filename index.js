@@ -7,16 +7,18 @@
  * injects the floating zh-CN overlay, and checks for, verifies, and installs
  * official Hew updates into that bundled copy.
  */
-import { createReadStream } from 'node:fs';
+import { createReadStream, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHewService } from './lib/hew-host.js';
 import { HEW_WEB_EMBED_PATH, startHewWebServer } from './lib/hew-web-server.js';
 import { createSkpPreviewService } from './lib/skp-preview-service.mjs';
+import { createEnscapeLibrary, DEFAULT_CACHE_DIR, DEFAULT_LIBRARY_ROOT } from './lib/enscape-library.mjs';
+import { registerEnscapeTools } from './lib/enscape-tools.mjs';
 
 export const name = 'dsh-su-studio';
-export const inject = ['webServer'];
+export const inject = ['webServer', 'tools'];
 
 const PREFIX = '/dsh-su-studio/hew';
 const VIEWER_DIR = fileURLToPath(new URL('./vendor/hew/viewer/', import.meta.url));
@@ -49,6 +51,22 @@ async function readJsonBody(req, limit = 64 * 1024) {
   try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch {
     throw Object.assign(new Error('请求体不是合法 JSON'), { code: 'bad-json' });
   }
+}
+
+function readStudioSettings(file) {
+  try {
+    const value = JSON.parse(readFileSync(file, 'utf8'));
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeStudioSettings(file, value) {
+  mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(value, null, 2), 'utf8');
+  renameSync(tmp, file);
 }
 
 /** Serve the unmodified official web viewer beside its wasm file. */
@@ -113,6 +131,18 @@ export function apply(ctx) {
   const service = createHewService({ logger: ctx.logger?.('dsh-su-studio') ?? console });
   const logger = ctx.logger?.('dsh-su-studio') ?? console;
   const skpPreview = createSkpPreviewService({ logger });
+  const settingsPath = path.join(service.stateDir, 'studio-settings.json');
+  const studioSettings = readStudioSettings(settingsPath);
+  // Offline Enscape proxies: host tools read only the readable metadata,
+  // glTF transforms and preview images; source assets are never modified.
+  const enscape = createEnscapeLibrary({
+    libraryRoot: process.env.ENSCAPE_LIBRARY_ROOT
+      || studioSettings.enscapeLibraryRoot
+      || DEFAULT_LIBRARY_ROOT,
+    cacheDir: process.env.ENSCAPE_PROXY_CACHE_DIR || DEFAULT_CACHE_DIR,
+    logger,
+  });
+  const disposeEnscapeTools = registerEnscapeTools(ctx.tools ?? ctx.get?.('tools'), enscape, { logger });
   // The full Hew Web editor lives on its own loopback origin. Its build uses
   // origin-root URLs and registers a root-scoped service worker, which should
   // never be mounted under the DSH UI's own origin.
@@ -129,7 +159,13 @@ export function apply(ctx) {
   const statusHandler = async (req, res) => {
     if (!allowed(req, res)) return;
     if (req.method !== 'GET') { sendJson(res, 405, { ok: false, code: 'method-not-allowed', message: '只支持 GET。' }); return; }
-    try { sendJson(res, 200, await service.status(false)); }
+    try {
+      const [hew, enscapeStatus] = await Promise.all([
+        service.status(false),
+        enscape.status(),
+      ]);
+      sendJson(res, 200, { ...hew, enscape: enscapeStatus });
+    }
     catch (err) { sendJson(res, 500, { ok: false, code: 'status-failed', message: err?.message || String(err) }); }
   };
 
@@ -145,7 +181,33 @@ export function apply(ctx) {
       const body = await readJsonBody(req);
       const action = typeof body?.action === 'string' ? body.action : '';
       if (!action) { sendJson(res, 400, { ok: false, code: 'missing-action', message: '缺少 action。' }); return; }
-      const result = await service.handleAction(action, body);
+      let result;
+      if (action === 'set-enscape-library') {
+        try {
+          await enscape.setLibraryRoot(body?.path);
+          writeStudioSettings(settingsPath, {
+            ...studioSettings,
+            enscapeLibraryRoot: enscape.libraryRoot,
+          });
+          studioSettings.enscapeLibraryRoot = enscape.libraryRoot;
+          const enscapeStatus = await enscape.status();
+          result = {
+            ok: true,
+            ...enscapeStatus,
+            message: enscapeStatus.indexed > 0
+              ? `已保存资源库目录并重建索引（${enscapeStatus.indexed} 个素材）。`
+              : '已保存目录，但没有发现可识别的素材；请确认路径是否指向 Enscape 资源库。',
+          };
+        } catch (err) {
+          result = {
+            ok: false,
+            code: err?.code || 'invalid_library_root',
+            message: err?.message || String(err),
+          };
+        }
+      } else {
+        result = await service.handleAction(action, body);
+      }
       sendJson(res, 200, result);
     } catch (err) {
       sendJson(res, 500, { ok: false, code: err?.code || 'action-failed', message: err?.message || String(err) });
@@ -228,6 +290,7 @@ export function apply(ctx) {
   const disposeSkpPreviewPrepare = webServer.register({ kind: 'exact', path: `${PREFIX}/skp-preview/prepare`, auth: 'anonymous', handler: skpPreviewPrepareHandler });
   const disposeSkpPreviewFile = webServer.register({ kind: 'exact', path: `${PREFIX}/skp-preview-file`, auth: 'anonymous', handler: skpPreviewFileHandler });
   ctx.effect(() => () => {
+    disposeEnscapeTools();
     skpPreview.dispose();
     disposeSkpPreviewFile();
     disposeSkpPreviewPrepare();

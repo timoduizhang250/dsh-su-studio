@@ -90,6 +90,19 @@ The plugin leaves Hew itself untouched, bundles the official Hew runtime, and ad
 
 面板只管理内置 Hew 的启动、界面语言与更新，不改变 Hew 的建模功能、文件格式或内核。
 
+### 左侧栏「SU 设置」（0.11.0 新增）
+
+DSH 左侧栏新增 **SU 设置** 入口，不依赖打开模型或右侧栏的 Hew 标签页。页面把三项本机设置集中在一起：
+
+- 设置页固定为纯白浅色外观：无论 DSH 使用浅色还是暗色主题，页面顶部、卡片和输入框都保持白底，不显示顶部渐变。
+- **Hew 汉化**：开关内置 Hew 的中文叠加层；只翻译界面，不改模型和 Hew 程序文件。
+- **Hew 官方更新**：检查、下载并安装内置 Hew 的官方更新，仍会校验官方签名。
+- **Enscape 离线资源库**：填写或修改资源库目录，保存后立即按新目录重建索引；可一键填回当前生效目录。路径无效时不会替换当前可用索引。目录只在本机读取，插件不会改动原始素材库。
+
+资源库目录的优先级是环境变量 `ENSCAPE_LIBRARY_ROOT`（只读覆盖）→ 已保存设置 → 默认 `E:\Enscape离线资源库`。保存的目录写入 `%LOCALAPPDATA%\dsh-skp-viewer\studio-settings.json`；索引缓存与缩略图仍在 `%USERPROFILE%\.dsh\enscape-proxy\`。
+
+索引不是让 AI 猜图：插件逐个读取资产目录里的 JSON（名称、描述、标签、分类、内嵌缩略图及 `Outline` 低模轮廓），再解析主 glTF 的节点变换与访问器包围盒换算实际尺寸；这些可读信息写入本地 `index.json`，缩略图按需解码到 `previews/`。原始 glTF 的加密缓冲区和纹理不会被读取或解密。素材目录变化后会自动重建缓存；在设置里换目录会清空内存里的旧索引并重建。
+
 ### Hew 网页版编辑器（0.6.0 新增）
 
 在 DSH 右侧栏的 `+` → **更多**中选择 **Hew 网页版**，即可在侧栏内直接运行完整的 Hew Web 编辑器（Hew 1.5.2 的 WebAssembly / WebGL 构建，界面为简体中文），不再另开独立窗口。原来的 **Hew 中文** 面板与内置桌面版仍然保留，两者互不影响。
@@ -98,6 +111,25 @@ The plugin leaves Hew itself untouched, bundles the official Hew runtime, and ad
 - **打开 / 保存文件**：侧栏加载的不是根地址，而是同一 loopback 来源的 `/relay/__dsh_embed__`（位于 Hew Service Worker 的 network-only 名单，不会命中旧缓存）。本地服务只在这个入口的 `index.html` 中插入一个普通脚本：当页面处于跨源 iframe 时，移除 Chromium 拒绝给跨源 iframe 使用的 `showOpenFilePicker`、`showSaveFilePicker`、`showDirectoryPicker` 三个全局，让 Hew 自带的 `<input type=file>` 打开和 `<a download>` 保存回退生效。`vendor/hew/web/` 文件不被改写；独立打开的 Hew Web 与同源 iframe 仍使用原生文件系统选择器。
 - 这是独立运行的 **Hew Web**，不接入 DSH 工作区文件接口，也不是 MCP 正在操作的 live 文档；打开、导入和保存文件由网页版自己的浏览器文件流程处理，不会自动写回工作区，也不是内置桌面版进程。
 - 仅向本机回环地址提供静态页面；Hew 的建模计算在浏览器内完成，不上传模型。首次加载需要取约 39 MB 的前端与 WASM 资源，耗时取决于本机磁盘和 DSH 渲染进程缓存。
+
+### 离线 Enscape 资源库代理（0.10.0 更新）
+
+插件会为本机 **Enscape 离线资源库**建立只读目录，并提供五个可直接调用的 Agent 工具：
+
+- `enscape_status`：查看资源库位置、缓存位置与索引统计（当前本机 3,095 个资产全部索引成功，均有缩略图、包围盒和可用的低模 `Outline`）。
+- `enscape_search`：按名称、描述、标签和中文分类搜索，支持分页；返回 `assetId`、中文名称、分类、尺寸（宽×高×深，米）、缩略图本地路径，以及轮廓代理的顶点/三角面预算。
+- `enscape_get_asset`：按 `assetId` 读取单项详情。
+- `enscape_insert_proxy`：把所选资产以**低模轮廓代理**插入当前 Hew 文档（也可指定 `document`）。默认读取资产元数据里的 `Outline`，转成按真实米制尺寸、位置和旋转摆好的轻量 STL 再导入 Hew；它保留椅子、台灯、树丛等物体的大致外形和面片感，不再是单调的包围盒。多块轮廓会装进同一个组件实例；**只有最外层实例携带 `Enscape.Asset`**，因此导出后一个代理只对应一个可替换的资产定义，Enscape 不会把每块碎片各替换成一份完整高模。可用 `shape: "box"` 显式选择旧的包围盒代理；若某资产的轮廓缺失或损坏，会自动回退到方块并在结果中给出 `fallbackReason`。
+- `enscape_export_skp`：把当前 Hew 文档导出为 `.skp`（`path` 必须是绝对路径，默认拒绝覆盖已有文件），并自动把代理外层实例的 `Enscape.Asset`（`Id`、`Source=REMOTE`）提升到组件定义。Enscape 读取的是定义属性，这正是让低模轮廓被在线高模替换的一步。返回值报告 `proxyDefinitionsPatched` 与每个被打补丁的定义；可由 AI 直接调用，也可在 DSH 工具面板中调用。
+
+代理尺寸取自源 glTF 主场景包围盒，与 `Outline` 的米制坐标核对一致；代理默认以缩略图提取的代表色着色，可设位置、绕竖直轴旋转角度、缩放、外观模式和目标文档。结果带 `proxyObjectId` / `proxyObjectIds`（轮廓代理是一个 `ins_…` 实例）、`proxyKind`（`outline-hull` 或 `bounds-block`）、轮廓顶点/三角面数量与 Hew 导入报告；轮廓结果还带 `componentInstanceId`、`outlinePieceIds` 与 `outlinePiecesCreated`，并打上「Enscape代理」标签与 `enscape.proxy` / `enscape.asset` 来源属性。AI 可先用 `read_image` 打开搜索返回的 `previewPath` 看真实外观，再决定是否插入。插入后默认把 Hew 视口缩放到全部可见几何。
+
+代理有三种外观：`color`（默认，干净的代表色）、`preview`（把缩略图包成材质，能看出大致配色，但图案会在代理上拉伸/重复，不代表真实 UV）和 `plain`（中性灰）。
+
+- **它是轮廓代理，不是原始模型**：离线资源库的 `.gltf` 依赖加密的 `ENS_buffer` 扩展，Hew 1.5.2 无法直接导入；`Outline` 是随库附带的低模面片外壳，不等同于加密的源精细网格。本机 3,095 个资产都有该轮廓，但导入 Hew 后通常由一个闭合实体和若干开放面片组成（例如椅子为 76 顶点/108 三角面，导入 6 块，仅 1 块 watertight solid），可能保留背面感、开放边或重叠面，不适合布尔运算或作为最终精细模型交付。真实透明材质、精确 UV 和源高模面片仍未解密、未导入。
+- **插入的撤销记录**：`box` 是一次 `hew.doc.transact`，可一步撤销；`outline` 需要先调用一次独立的 `hew.doc.import`，再在同一个事务里上色、建组并给最外层实例写标签与 Enscape 链接属性，因此在 Hew 中是两步撤销记录，Hew 也可能把导入记为 `Import N items`。如果导入成功但上色/建组事务失败，结果会报 `proxy_style_failed` 并带回已导入的对象 id，方便定位和清理。
+- **缓存与来源**：默认读取 `E:\Enscape离线资源库`，只在 `%USERPROFILE%\.dsh\enscape-proxy\` 写入索引和缩略图缓存，不改动源资源库。可用环境变量 `ENSCAPE_LIBRARY_ROOT` 与 `ENSCAPE_PROXY_CACHE_DIR` 覆盖；资源库变化后调用工具会自动重建索引。首次建立索引需要几十秒，之后直接读缓存。
+- **导出为 SKP 的两种方式**：Agent 用 `enscape_export_skp`（或 `library.exportSkp()`）可从当前 Hew 文档直接导出带 Enscape 链接的 SKP；需要离线预览/演示文件时，`node scripts/export-enscape-proxy-skp.mjs [输出目录]` 用随项目安装的 OpenSKP 写出器，把同一套低模轮廓椅子，以及「两方块 + 轮廓椅子」的 Hew 演示另存为 SketchUp 2021+ 可打开的 `.skp`。两者都是从代理几何派生的文件，不是 Enscape 原始模型；不会改变 Hew 文档或源资源库。该脚本依赖可选的 `sharp`（用于读取缩略图代表色），颜色也与 Hew 演示一致。
 
 ## 安装
 
@@ -276,10 +308,10 @@ node test/serve-harness.mjs    # 终端 A，默认 http://127.0.0.1:48231
 npm run test:visual            # 终端 B，需要本机 Chrome/Chromium/Edge
 ```
 
-- 自动测试覆盖：自动命名识别、Hew benchmark、SketchUp 原生 benchmark、合成合规模型、SKP Worker 的快速预览/GLB transfer/完整报告消息协议、快速代理的实例预算化简/贴图限长/实例保留、紧凑精度预览保留全部面且量化后世界矩阵残差 ≤ 预算、几何/贴图更小且 WebP 可解码、颜色化 PNG 直接着色到 WebP 且材质因子归一化、原始精度导出与完整矩阵扩展往返、宿主预览服务按 quality 隔离的缓存命中/源变更失效/排队/错误与进度、构建产物原生预览注册契约、better-sidebar 外层上下文加载适配、Hew 网页版侧栏注册与 `/web-info` 路径/端口回退、嵌入页 SHIM 注入与不缓存静态响应、Minisign 验签/篡改拒绝、内置 Hew 状态与词库匹配、缺失 vendor 时不回退系统 Hew、场景取景/实例合批/相机裁剪面与朝向不变的锚定缩放、交互线框的完整实例抽稀与颜色/矩阵隔离等。仓库随附 `test/fixtures/` 中的小体积公开样本。当前 `npm test` 为 42 项：41 pass、1 skip（可选的官方安装包验签）、0 fail。
+- 自动测试覆盖：自动命名识别、Hew benchmark、SketchUp 原生 benchmark、合成合规模型、SKP Worker 的快速预览/GLB transfer/完整报告消息协议、快速代理的实例预算化简/贴图限长/实例保留、紧凑精度预览保留全部面且量化后世界矩阵残差 ≤ 预算、几何/贴图更小且 WebP 可解码、颜色化 PNG 直接着色到 WebP 且材质因子归一化、原始精度导出与完整矩阵扩展往返、宿主预览服务按 quality 隔离的缓存命中/源变更失效/排队/错误与进度、构建产物原生预览注册契约、better-sidebar 外层上下文加载适配、Hew 网页版侧栏注册与 `/web-info` 路径/端口回退、嵌入页 SHIM 注入与不缓存静态响应、Minisign 验签/篡改拒绝、内置 Hew 状态与词库匹配、缺失 vendor 时不回退系统 Hew、场景取景/实例合批/相机裁剪面与朝向不变的锚定缩放、交互线框的完整实例抽稀与颜色/矩阵隔离、Enscape 资源库包围盒/索引/缩略图缓存/排行、低模 `Outline` 解码与 Z-up STL 变换、轮廓导入与缺失时回退方块、代理样式/清理事务、四个 Agent 工具的注册/转发/错误处理等。仓库随附 `test/fixtures/` 中的小体积公开样本。当前 `npm test` 为 60 项：59 pass、1 skip（可选的官方安装包验签）、0 fail。
 - 视觉 harness 用 `playwright-core` + headless Chrome/Chromium/Edge（SwiftShader 软件 WebGL）对真实构建产物跑 21 个场景并截图，结果默认写入 `test/.output/visual/`（已 gitignore）。
 - 词库更新：`node scripts/build-hew-overlay.mjs`；调试端口探测：`node scripts/cdp-probe.mjs`；真实更新链路：`node scripts/e2e-update.mjs [官方 Hew 1.5.1 安装包]`（安装包不随仓库分发）。
-- 可配置环境变量：`DSH_SU_STUDIO_NODE`（宿主预览子进程 Node 可执行文件）、`DSH_SU_STUDIO_HEAP_MB`（默认 12288）、`DSH_SU_STUDIO_SKP_QUALITY`（默认 `precision`；仅显式写 `fast` 时启用更激进的轻量代理）、`DSH_SU_STUDIO_SKP_TEXTURE_MAX`（默认 `precision` 2048 px / `fast` 384 px，范围 1–8192）、`CHROME_PATH`、`SKP_HARNESS_URL`、`SKP_HARNESS_PORT`、`SKP_VISUAL_OUT_DIR`、`SKP_VIEWER_BENCH_DIR`、`HEW_152_INSTALLER`、`HEW_OLD_INSTALLER`、`HEW_E2E_OUTPUT`。宿主预览缓存目录默认 `%USERPROFILE%\.dsh\cache\dsh-su-studio\skp-preview-v4\`。详见 [docs/MAINTAINING.md](docs/MAINTAINING.md)。
+- 可配置环境变量：`DSH_SU_STUDIO_NODE`（宿主预览子进程 Node 可执行文件）、`DSH_SU_STUDIO_HEAP_MB`（默认 12288）、`DSH_SU_STUDIO_SKP_QUALITY`（默认 `precision`；仅显式写 `fast` 时启用更激进的轻量代理）、`DSH_SU_STUDIO_SKP_TEXTURE_MAX`（默认 `precision` 2048 px / `fast` 384 px，范围 1–8192）、`ENSCAPE_LIBRARY_ROOT`（默认 `E:\Enscape离线资源库`）、`ENSCAPE_PROXY_CACHE_DIR`（默认 `%USERPROFILE%\.dsh\enscape-proxy`）、`CHROME_PATH`、`SKP_HARNESS_URL`、`SKP_HARNESS_PORT`、`SKP_VISUAL_OUT_DIR`、`SKP_VIEWER_BENCH_DIR`、`HEW_152_INSTALLER`、`HEW_OLD_INSTALLER`、`HEW_E2E_OUTPUT`。宿主预览缓存目录默认 `%USERPROFILE%\.dsh\cache\dsh-su-studio\skp-preview-v4\`。详见 [docs/MAINTAINING.md](docs/MAINTAINING.md)。
 
 ## 目录
 
@@ -303,6 +335,8 @@ dsh-su-studio/（本地源码目录名可为任意名称；插件包名与 host 
   test/host-harness.{html,tsx} 与 test/host-preview-probe.mjs 真实 host + 浏览器硬件 WebGL 验收探针
   lib/hew-host.js              Hew 服务：内置启动/关闭、CDP 注入、验签更新/解包替换
   lib/hew-web-server.js        本机静态服务：Hew 网页版资源、嵌入页兼容脚本、首个空闲端口、安全路径解析
+  lib/enscape-library.mjs      Enscape 离线资源库：索引、包围盒、缩略图缓存、搜索、Outline 轮廓代理与方块回退
+  lib/enscape-tools.mjs        四个 Agent 工具：status / search / get / insert_proxy
   lib/hew-overlay.js           已构建的中文悬浮层运行时（含词条）
   lib/hew-overlay-meta.json    悬浮层版本与词条统计
   i18n/hew/{en,zh-CN}/         Hew 1.5.2 界面词条与简体中文翻译（AGPL-3.0-only）

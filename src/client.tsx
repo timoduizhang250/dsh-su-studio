@@ -29,6 +29,7 @@ const HEW_TAB_ID = `${ID}:hew`;
 const HEW_DOC_ID = `${HEW_TAB_ID}:document`;
 const HEW_WEB_KIND = 'skp-hew-web';
 const HEW_WEB_TAB_ID = `${ID}:hew-web`;
+const SETTINGS_PANEL_ID = 'dsh-su-studio-settings';
 const HEW_API = '/dsh-su-studio/hew';
 const SKP_WORKER_URL = '/dsh-su-studio/hew/skp-worker.js';
 const SKP_PREVIEW_API = `${HEW_API}/skp-preview`;
@@ -261,6 +262,37 @@ export const zh = {
   'preview.reportTexturesPrecision': '{meshes} 个网格、{materials} 个材质、{textures} 张贴图（{compressed} 张转为 WebP，长边上限 {px} px、质量 {q}；贴图 {beforeBytes} → {afterBytes}）。',
   'preview.reportReadonlyPrecision': '精度优先预览保留所有三角面与完整贴图，几何与贴图经过紧凑编码以减小缓存，并非逐字节无损；不含文本标注和完整材质表。源文件没有被上传、写入或修改，需要完整编辑请点“打开 Hew”。',
   'preview.panelFold': '打开时默认收起详情面板；可随时点右上角“展开面板”查看。',
+  'settings.nav': 'SU 设置',
+  'settings.title': 'SU 工作台设置',
+  'settings.subtitle': '管理 Hew 中文界面、官方更新与 Enscape 离线资源库。',
+  'settings.badge': '本机设置',
+  'settings.loading': '正在读取工作台设置…',
+  'settings.language.title': 'Hew 汉化',
+  'settings.language.desc': '开启后，插件启动的 Hew 会用中文显示菜单、工具提示与面板；只翻译界面，不改模型文件。',
+  'settings.language.desired': '已开启',
+  'settings.language.off': '已关闭',
+  'settings.language.active': '当前生效',
+  'settings.language.pending': '下次启动生效',
+  'settings.update.title': 'Hew 官方更新',
+  'settings.library.title': 'Enscape 离线资源库',
+  'settings.library.desc': '指定存放 Enscape 代理素材的本地目录。保存后会按新目录重建素材索引。',
+  'settings.library.pathLabel': '资源库目录',
+  'settings.library.placeholder': '例如 E:\\Enscape离线资源库',
+  'settings.library.save': '保存并重建索引',
+  'settings.library.saving': '正在扫描并建立索引…',
+  'settings.library.reset': '恢复当前值',
+  'settings.library.empty': '请输入资源库目录。',
+  'settings.library.current': '当前目录',
+  'settings.library.cache': '索引缓存',
+  'settings.library.built': '索引时间',
+  'settings.library.ready': '已索引 {n} 个素材',
+  'settings.library.missing': '尚未建立索引',
+  'settings.library.failed': '索引不可用',
+  'settings.library.coverage': '覆盖情况',
+  'settings.library.stats': '预览 {p} · 尺寸 {b} · 轮廓 {o}',
+  'settings.library.note': '识别方式：逐个读取素材目录里的 JSON（名称、分类、缩略图、Outline 低模轮廓），再解析主 glTF 的节点变换与包围盒。全部在本机完成，不上传模型，也不解密贴图。',
+  'settings.library.footnote': '修改只影响之后的搜索、代理插入与 SKP 导出，不会修改原始素材库。',
+  'settings.library.indexed': '已索引',
 };
 
 export const en = {
@@ -476,6 +508,37 @@ export const en = {
   'preview.reportTexturesPrecision': '{meshes} meshes, {materials} materials, {textures} textures ({compressed} encoded as WebP, longest edge up to {px}px at quality {q}; textures {beforeBytes} → {afterBytes}).',
   'preview.reportReadonlyPrecision': 'The precision-first preview keeps every triangle and texture, using compact geometry and texture encodings to reduce cache size; it is not byte-for-byte lossless. It does not include text labels or the full material table. The source was not uploaded, written or modified; use “Open Hew” for the complete editable model.',
   'preview.panelFold': 'Details start folded when a model opens; use “Show panel” at the top right whenever you want the summary.',
+  'settings.nav': 'SU Settings',
+  'settings.title': 'SU Workbench Settings',
+  'settings.subtitle': 'Manage the Hew Chinese interface, official updates, and the Enscape offline library.',
+  'settings.badge': 'Local settings',
+  'settings.loading': 'Reading workbench settings…',
+  'settings.language.title': 'Hew Chinese overlay',
+  'settings.language.desc': 'When enabled, the Hew launched by this plugin shows menus, tooltips and panels in Chinese. Only the UI is translated; model files stay untouched.',
+  'settings.language.desired': 'Enabled',
+  'settings.language.off': 'Disabled',
+  'settings.language.active': 'Active now',
+  'settings.language.pending': 'Applies next launch',
+  'settings.update.title': 'Official Hew updates',
+  'settings.library.title': 'Enscape offline library',
+  'settings.library.desc': 'Choose the folder that contains your Enscape proxy assets. Saving rebuilds the asset index for the new folder.',
+  'settings.library.pathLabel': 'Library folder',
+  'settings.library.placeholder': 'e.g. E:\\Enscape-offline-library',
+  'settings.library.save': 'Save and rebuild index',
+  'settings.library.saving': 'Scanning and indexing…',
+  'settings.library.reset': 'Revert to current',
+  'settings.library.empty': 'Enter a library folder first.',
+  'settings.library.current': 'Current folder',
+  'settings.library.cache': 'Index cache',
+  'settings.library.built': 'Indexed at',
+  'settings.library.ready': '{n} assets indexed',
+  'settings.library.missing': 'No index yet',
+  'settings.library.failed': 'Index unavailable',
+  'settings.library.coverage': 'Coverage',
+  'settings.library.stats': 'Previews {p} · Bounds {b} · Outlines {o}',
+  'settings.library.note': 'How assets are identified: the workbench reads each folder’s JSON (name, category, thumbnail, low-poly Outline) and the main glTF node transforms and bounds. Everything is local: no models are uploaded and textures are not decrypted.',
+  'settings.library.footnote': 'Changing this affects later searches, proxy inserts and SKP exports. The original asset library is never modified.',
+  'settings.library.indexed': 'Indexed',
 };
 
 export function interpolate(template, params) {
@@ -1990,6 +2053,390 @@ export function HewPanel({ t }) {
   );
 }
 
+function StudioSettingsIcon(props = {}) {
+  const size = typeof props === 'number' ? props : (props?.size ?? 18);
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.65"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M4 7h8M16 7h4M4 17h4M12 17h8M4 12h2M10 12h10" />
+      <circle cx="14" cy="7" r="2" />
+      <circle cx="10" cy="17" r="2" />
+      <circle cx="8" cy="12" r="2" />
+    </svg>
+  );
+}
+
+function formatSettingsTime(value) {
+  if (!value) return '—';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
+}
+
+/**
+ * Full-page workbench settings. It is reachable from the DSH left sidebar
+ * (`sidebar.panellist` → `main`), separate from the right-sidebar Hew tab.
+ */
+export function StudioSettingsPage({ t: rawT }) {
+  const t = useTranslator(rawT);
+  const [status, setStatus] = useState(null);
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState('');
+  const [message, setMessage] = useState(null);
+  const [libraryPath, setLibraryPath] = useState('');
+  const pathDirtyRef = useRef(false);
+
+  const loadStatus = useCallback(async () => {
+    try {
+      const res = await fetch(`${HEW_API}/status`, {
+        method: 'GET',
+        headers: { 'x-dsh-su-studio': '1' },
+        cache: 'no-store',
+      });
+      let data = null;
+      try { data = await res.json(); } catch { /* non-JSON */ }
+      if (!res.ok || !data || data.ok === false) throw new Error((data && data.message) || `HTTP ${res.status}`);
+      setStatus(data);
+      setError(null);
+    } catch (err) {
+      setError(String((err && err.message) || err));
+    }
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    let inFlight = false;
+    const tick = async () => {
+      if (!alive || inFlight) return;
+      inFlight = true;
+      try { await loadStatus(); } finally { inFlight = false; }
+    };
+    tick();
+    const timer = setInterval(tick, 2500);
+    return () => { alive = false; clearInterval(timer); };
+  }, [loadStatus]);
+
+  useEffect(() => {
+    if (!status || pathDirtyRef.current) return;
+    const next = status.enscape?.libraryRoot || '';
+    setLibraryPath(next);
+  }, [status]);
+
+  const act = async (action, payload = {}) => {
+    if (busy) return;
+    setBusy(action);
+    setMessage(null);
+    try {
+      const res = await fetch(`${HEW_API}/action`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-dsh-su-studio': '1' },
+        body: JSON.stringify({ action, ...payload }),
+      });
+      let data = null;
+      try { data = await res.json(); } catch { /* non-JSON */ }
+      if (!data) throw new Error(`HTTP ${res.status}`);
+      if (data.message) {
+        setMessage({ kind: data.ok ? 'ok' : 'err', text: data.message });
+      } else if (data.ok === false) {
+        const detail = (data.update && data.update.error) || data.code || 'error';
+        setMessage({ kind: 'err', text: data.update ? t('hew.update.error', { msg: detail }) : t('hew.error.action', { msg: detail }) });
+      }
+      if (action === 'set-enscape-library' && data.ok === true) {
+        pathDirtyRef.current = false;
+        setLibraryPath(data.libraryRoot || '');
+      }
+      await loadStatus();
+    } catch (err) {
+      setMessage({ kind: 'err', text: t('hew.error.network', { msg: String((err && err.message) || err) }) });
+    } finally {
+      setBusy('');
+    }
+  };
+
+  if (!status) {
+    return (
+      <div className="skp-root su-settings is-embedded">
+        <style>{CSS}</style>
+        <div className="hew-state">
+          {error ? (
+            <>
+              <div className="hew-state-title">{t('hew.unreachable')}</div>
+              <div className="hew-state-detail">{error}</div>
+              <button type="button" className="hew-btn primary" onClick={() => loadStatus()}>{t('hew.retry')}</button>
+            </>
+          ) : (
+            <>
+              <span className="hew-spinner" aria-hidden="true" />
+              <div className="hew-state-title">{t('settings.loading')}</div>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  const hew = status.hew || {};
+  const cdp = status.cdp || {};
+  const overlay = status.overlay || {};
+  const meta = overlay.meta;
+  const update = status.update;
+  const progress = status.progress;
+  const enscape = status.enscape || {};
+  const platformSupported = status.platformSupported !== false;
+  const running = !!hew.running;
+  const otherRunning = !!hew.otherRunning;
+  const attached = !!cdp.available;
+  const overlayActive = !!overlay.active;
+  const desired = overlay.desired !== false;
+  const languageState = !desired
+    ? t('settings.language.off')
+    : overlayActive ? t('settings.language.active') : t('settings.language.pending');
+  const downloading = !!(progress && progress.phase === 'downloading');
+  const verifyingDownload = busy === 'download-update' && progress && progress.phase === 'verifying';
+  const installPhase = progress && ['verifying', 'extracting', 'installing'].includes(progress.phase) ? progress.phase : null;
+  const downloadPct = downloading && progress.total > 0
+    ? Math.max(0, Math.min(100, Math.round((progress.received / progress.total) * 100)))
+    : null;
+  const downloadMb = downloading ? Math.max(0, progress.received / (1024 * 1024)).toFixed(1) : null;
+  const downloaded = update && update.downloaded;
+  const libraryReady = enscape.ok === true;
+  const libraryCount = Number(enscape.indexed || 0);
+
+  const saveLibrary = () => {
+    const next = libraryPath.trim();
+    if (!next) {
+      setMessage({ kind: 'err', text: t('settings.library.empty') });
+      return;
+    }
+    act('set-enscape-library', { path: next });
+  };
+
+  return (
+    <div className="skp-root su-settings is-embedded">
+      <style>{CSS}</style>
+      <header className="su-settings-head">
+        <div className="su-settings-head-inner">
+          <span className="su-settings-mark"><StudioSettingsIcon size={22} /></span>
+          <div className="su-settings-heading">
+            <h1>{t('settings.title')}</h1>
+            <p>{t('settings.subtitle')}</p>
+          </div>
+          <span className="hew-pill">{t('settings.badge')}</span>
+        </div>
+      </header>
+      <div className="su-settings-scroll">
+        <div className="su-settings-wrap">
+          {message && <div className={`hew-banner ${message.kind || ''}`}>{message.text}</div>}
+          {error && status && <div className="hew-banner warn">{error}</div>}
+
+          <section className="hew-card su-settings-card">
+            <div className="hew-card-head">
+              <h3>{t('settings.language.title')}</h3>
+              <span className={`hew-pill ${desired ? 'on' : ''}`}>
+                <span className="hew-dot" />{desired ? t('settings.language.desired') : t('settings.language.off')}
+              </span>
+            </div>
+            <div className="hew-note">{t('settings.language.desc')}</div>
+            <div className="hew-toggle-row">
+              <div className="su-settings-toggle-copy">
+                <div className="hew-toggle-title">{t('hew.toggle.title')}</div>
+                <div className="hew-toggle-desc">{languageState}</div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={desired}
+                aria-label={t('hew.toggle.title')}
+                className={`hew-switch ${desired ? 'on' : ''}`}
+                disabled={!!busy}
+                onClick={() => act('set-overlay', { enabled: !desired })}
+              >
+                <span className="hew-switch-thumb" />
+              </button>
+            </div>
+            {running && !attached && <div className="hew-note warn">{t('hew.hint.runningNoDebug')}</div>}
+            {meta && hew.version && overlay.matchesHew === false && (
+              <div className="hew-note warn">{t('hew.warning.overlayMismatch', { overlay: meta.version, hew: hew.version })}</div>
+            )}
+          </section>
+
+          <section className="hew-card su-settings-card">
+            <div className="hew-card-head">
+              <h3>{t('settings.update.title')}</h3>
+              <button
+                type="button"
+                className="hew-btn small"
+                disabled={!!busy || downloading}
+                onClick={() => act('check-update')}
+              >
+                {busy === 'check-update' ? t('hew.update.checking') : t('hew.update.check')}
+              </button>
+            </div>
+            {update && (
+              <div className="hew-update">
+                {update.current && (
+                  <div className="hew-update-line">
+                    {t('hew.update.current', { v: update.current })}
+                    {update.latest && update.latest !== update.current ? ` → ${t('hew.update.latest', { v: update.latest })}` : ''}
+                  </div>
+                )}
+                {update.error && <div className="hew-note err">{t('hew.update.error', { msg: update.error })}</div>}
+                {!update.error && !update.current && <div className="hew-note err">{t('hew.update.noCurrent')}</div>}
+                {!update.error && update.updateAvailable && (
+                  <>
+                    <div className="hew-note accent">{t('hew.update.available', { v: update.latest })}</div>
+                    {downloading ? (
+                      <div className="hew-progress">
+                        <div className="hew-progress-bar"><span style={{ width: `${downloadPct === null ? 8 : Math.max(3, downloadPct)}%` }} /></div>
+                        <div className="hew-progress-text">
+                          {downloadPct === null ? t('hew.update.downloadingUnknown', { mb: downloadMb }) : t('hew.update.downloading', { p: downloadPct })}
+                        </div>
+                      </div>
+                    ) : verifyingDownload ? (
+                      <div className="hew-note accent">{t('hew.update.verifying')}</div>
+                    ) : downloaded ? (
+                      <>
+                        <div className="hew-note good">
+                          {t('hew.update.downloaded', { name: downloaded.filename || 'Hew setup', size: formatBytes(downloaded.size || 0) })}
+                        </div>
+                        {busy === 'install-update' && installPhase && (
+                          <div className="hew-note accent">
+                            {installPhase === 'verifying' ? t('hew.update.verifying') : installPhase === 'extracting' ? t('hew.update.extracting') : t('hew.update.installing')}
+                          </div>
+                        )}
+                        <div className="hew-actions">
+                          <button
+                            type="button"
+                            className="hew-btn primary"
+                            disabled={!!busy || running}
+                            onClick={() => act('install-update')}
+                          >
+                            {busy === 'install-update' ? t('hew.update.installing') : t('hew.update.install')}
+                          </button>
+                        </div>
+                        {running && <div className="hew-note warn">{t('hew.update.closeHewFirst')}</div>}
+                      </>
+                    ) : (
+                      <div className="hew-actions">
+                        <button type="button" className="hew-btn primary" disabled={!!busy} onClick={() => act('download-update')}>
+                          {t('hew.update.download')}
+                        </button>
+                      </div>
+                    )}
+                  </>
+                )}
+                {!update.error && !update.updateAvailable && update.current && update.latest && (
+                  <div className="hew-note good">{t('hew.update.upToDate')}</div>
+                )}
+                {update.notes && (
+                  <details className="hew-notes">
+                    <summary>{t('hew.update.notes')}</summary>
+                    <pre>{update.notes}</pre>
+                  </details>
+                )}
+              </div>
+            )}
+            <div className="hew-source">{t('hew.update.source')}</div>
+          </section>
+
+          <section className="hew-card su-settings-card">
+            <div className="hew-card-head">
+              <h3>{t('settings.library.title')}</h3>
+              <span className={`hew-pill ${libraryReady ? 'on' : ''}`}>
+                <span className="hew-dot" />
+                {libraryReady ? t('settings.library.ready', { n: formatNum(libraryCount) }) : (enscape.ok === false ? t('settings.library.failed') : t('settings.library.missing'))}
+              </span>
+            </div>
+            <div className="hew-note">{t('settings.library.desc')}</div>
+            <label className="su-settings-label" htmlFor="su-settings-library-path">{t('settings.library.pathLabel')}</label>
+            <div className="su-settings-path-row">
+              <input
+                id="su-settings-library-path"
+                className="su-settings-input"
+                type="text"
+                value={libraryPath}
+                placeholder={t('settings.library.placeholder')}
+                spellCheck={false}
+                autoComplete="off"
+                onChange={(event) => {
+                  pathDirtyRef.current = true;
+                  setLibraryPath(event.target.value);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && !busy) {
+                    event.preventDefault();
+                    saveLibrary();
+                  }
+                }}
+                disabled={!!busy}
+              />
+              {pathDirtyRef.current && (
+                <button
+                  type="button"
+                  className="hew-btn small"
+                  disabled={!!busy}
+                  onClick={() => {
+                    pathDirtyRef.current = false;
+                    setLibraryPath(enscape.libraryRoot || '');
+                    setMessage(null);
+                  }}
+                >
+                  {t('settings.library.reset')}
+                </button>
+              )}
+            </div>
+            <div className="hew-actions">
+              <button
+                type="button"
+                className="hew-btn primary"
+                disabled={!!busy || !libraryPath.trim()}
+                onClick={saveLibrary}
+              >
+                {busy === 'set-enscape-library' ? t('settings.library.saving') : t('settings.library.save')}
+              </button>
+            </div>
+            {!libraryReady && enscape.ok === false && (
+              <div className="hew-note err">{enscape.message || t('settings.library.failed')}</div>
+            )}
+            <div className="hew-rows su-settings-rows">
+              <div className="hew-row">
+                <span>{t('settings.library.current')}</span>
+                <b title={enscape.libraryRoot || ''}>{enscape.libraryRoot || '—'}</b>
+              </div>
+              <div className="hew-row">
+                <span>{t('settings.library.cache')}</span>
+                <b title={enscape.cacheDir || ''}>{enscape.cacheDir || '—'}</b>
+              </div>
+              {libraryReady && (
+                <>
+                  <div className="hew-row">
+                    <span>{t('settings.library.built')}</span>
+                    <b>{formatSettingsTime(enscape.builtAt)}</b>
+                  </div>
+                  <div className="hew-row">
+                    <span>{t('settings.library.coverage')}</span>
+                    <b>{t('settings.library.stats', { p: formatNum(enscape.withPreview), b: formatNum(enscape.withBounds), o: formatNum(enscape.withOutline) })}</b>
+                  </div>
+                </>
+              )}
+            </div>
+            <div className="hew-note accent">{t('settings.library.note')}</div>
+            <div className="hew-meta">{t('settings.library.footnote')}</div>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 let skpWorkerRequestSeq = 0;
 
 /**
@@ -3227,6 +3674,20 @@ export function apply(ctx) {
     key: HEW_WEB_TAB_ID,
     locale: NS,
   }, HewWebPanel)), 'dsh-su-studio: Hew web panel body');
+
+  // Left-sidebar settings entry. It opens a full central page so the controls
+  // remain reachable without opening a model or the right-sidebar Hew tab.
+  ctx.effect(() => ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+    name: 'sidebar.panellist',
+    id: SETTINGS_PANEL_ID,
+    order: 34,
+    label: () => ctx.locale.bind(NS)('settings.nav'),
+  }, StudioSettingsIcon)), 'dsh-su-studio: settings nav entry');
+  ctx.effect(() => ctx.slots.inject('main', () => ctx.slots.register({
+    name: 'main',
+    key: SETTINGS_PANEL_ID,
+    locale: NS,
+  }, StudioSettingsPage)), 'dsh-su-studio: settings page');
 
   // Optional integration: when dsh-better-sidebar is installed, claim .skp and
   // .hew in its file tree so its editor does not fall through to the text viewer.
